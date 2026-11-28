@@ -56,7 +56,7 @@ The garage tab can import the `.xlsx` file exported by the Car Notes Android app
 For a car converted to LPG:
 
 1. In the garage, set the vehicle's petrol consumption ("Spalanie Pb", l/100 km). It is used until the panel has measured it from your refuels (at least 1000 km of petrol-only driving).
-2. Add a service entry of type "Montaż instalacji LPG" (LPG installation) with the odometer reading and the cost. Savings are counted from that odometer reading. If the vehicle has fewer than two fuels, LPG is added to its fuels. Later LPG service entries ("Serwis LPG") count as LPG costs too.
+2. Add a service entry of type "Montaż instalacji LPG" (LPG installation) with the odometer reading and the cost. Savings are counted from the first full-tank refuel at or after that odometer reading; the fuel bought at that refuel is not counted, because it is burnt later. If the vehicle has fewer than two fuels, LPG is added to its fuels. Later LPG service entries ("Serwis LPG") count as LPG costs too.
 3. On LPG refuels you can enter the current petrol price; when it is empty, the last known petrol price is used.
 4. On a petrol refuel after the installation, switch on "only petrol since the last petrol refuel" when that is true, so the refuel counts towards the measured petrol consumption.
 
