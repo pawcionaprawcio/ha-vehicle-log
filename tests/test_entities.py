@@ -238,6 +238,11 @@ async def _lpg_car(hass, ws, install_total=None):
         "name": "Montaż", "date": "2026-11-01", "odometer": 100000,
         "total": install_total,
     })
+    await ws_call(ws, "vehicle_log/entry/save", entry={
+        "vehicle_id": vid, "kind": "refuel", "date": "2026-11-01",
+        "odometer": 100000, "litres": 40, "total": 120, "fuel_type": "LPG",
+        "full_tank": True, "petrol_price": 6,
+    })
     view = await ws_call(ws, "vehicle_log/entry/save", entry={
         "vehicle_id": vid, "kind": "refuel", "date": "2026-11-10",
         "odometer": 100500, "litres": 50, "total": 150, "fuel_type": "LPG",

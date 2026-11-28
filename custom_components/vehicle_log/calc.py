@@ -366,16 +366,24 @@ def lpg_view(vehicle: dict, entries: list[dict], today: date) -> dict | None:
         return out
     out["status"] = "ok"
 
+    # Savings start at the first full-tank refuel after the install: the fuel
+    # bought up to and at that refuel is burnt later, so its cost is not set
+    # against the few km driven since the install. Until then nothing counts.
+    start = next(
+        (r["odometer"] for r in refuels
+         if r["odometer"] >= install_odo and r.get("full_tank")),
+        None,
+    )
     would = actual = 0.0
     priced_km = unpriced = 0
     last_price: float | None = None
-    prev = install_odo
+    prev = start
     for r in refuels:
         own = r.get("petrol_price") if _is_lpg(r) else r.get("price_per_litre")
         if not (_is_num(own) and own > 0):
             own = None
         price = own if own is not None else last_price
-        if r["odometer"] > install_odo:
+        if start is not None and r["odometer"] > start:
             km = r["odometer"] - prev
             prev = r["odometer"]
             if price is None:

@@ -347,6 +347,8 @@ def svc(stype, odo, total=None, date="2026-01-01"):
 
 CAR = {"id": "v1", "name": "Car", "fuel_types": ["Pb95", "LPG"], "petrol_l_per_100km": 8.0}
 TODAY = date(2026, 12, 1)
+# The first full-tank refuel after the install: savings are counted from here.
+START = lpg(100000, 40, 120)
 
 
 def _spans(segs):
@@ -402,7 +404,7 @@ def test_install_without_odometer_status():
 
 
 def test_savings_basic():
-    v = lpg_view(CAR, [svc("lpg_install", 100000), lpg(100500, 50, 150, petrol_price=6.0)], TODAY)
+    v = lpg_view(CAR, [svc("lpg_install", 100000), START, lpg(100500, 50, 150, petrol_price=6.0)], TODAY)
     assert v["status"] == "ok"
     assert v["install_odometer"] == 100000 and v["install_date"] == "2026-01-01"
     assert v["baseline_l_per_100km"] == 8.0 and v["baseline_source"] == "manual"
@@ -413,14 +415,14 @@ def test_savings_basic():
 
 def test_savings_price_fallback_last_known():
     v = lpg_view(CAR, [
-        pb(99900, 40, 260), svc("lpg_install", 100000), lpg(100500, 50, 150),
+        pb(99900, 40, 260), svc("lpg_install", 100000), START, lpg(100500, 50, 150),
     ], TODAY)
     assert v["fuel_savings"] == 110
 
 
 def test_savings_unpriced_counted_and_excluded():
     v = lpg_view(CAR, [
-        svc("lpg_install", 100000), lpg(100500, 50, 999),
+        svc("lpg_install", 100000), START, lpg(100500, 50, 999),
         lpg(101000, 50, 150, petrol_price=6.0),
     ], TODAY)
     assert v["unpriced_count"] == 1 and v["fuel_savings"] == 90
@@ -428,7 +430,7 @@ def test_savings_unpriced_counted_and_excluded():
 
 def test_savings_same_odometer_counts_cost():
     v = lpg_view(CAR, [
-        svc("lpg_install", 100000), lpg(100500, 50, 150, petrol_price=6.0),
+        svc("lpg_install", 100000), START, lpg(100500, 50, 150, petrol_price=6.0),
         lpg(100500, 10, 50, petrol_price=6.0),
     ], TODAY)
     assert v["fuel_savings"] == 40
@@ -436,10 +438,38 @@ def test_savings_same_odometer_counts_cost():
 
 def test_savings_ignores_refuels_without_odometer():
     v = lpg_view(CAR, [
-        svc("lpg_install", 100000), lpg(None, 50, 999, petrol_price=6.0),
+        svc("lpg_install", 100000), START, lpg(None, 50, 999, petrol_price=6.0),
         lpg(100500, 50, 150, petrol_price=6.0),
     ], TODAY)
     assert v["fuel_savings"] == 90
+
+
+def test_savings_start_at_first_full_refuel_after_install():
+    # Filling both tanks right after the install pays for km driven later,
+    # not for the few km since the install.
+    v = lpg_view(CAR, [
+        svc("lpg_install", 100000, 5000),
+        pb(100016, 30, 180), lpg(100016, 30, 120, petrol_price=6.0),
+        lpg(100316, 30, 120, petrol_price=6.0),
+        lpg(100616, 30, 120, petrol_price=6.0),
+    ], TODAY)
+    assert v["fuel_savings"] == pytest.approx(600 * 0.08 * 6 - 240)
+    assert v["km_since_install"] == 616
+
+
+def test_savings_skip_partial_refuels_before_first_full():
+    v = lpg_view(CAR, [
+        svc("lpg_install", 100000), lpg(100100, 20, 60, full=False, petrol_price=6.0),
+        lpg(100200, 30, 90, petrol_price=6.0), lpg(100700, 50, 150, petrol_price=6.0),
+    ], TODAY)
+    assert v["fuel_savings"] == 90
+
+
+def test_savings_zero_until_first_full_refuel():
+    v = lpg_view(CAR, [
+        svc("lpg_install", 100000), lpg(100100, 20, 60, full=False, petrol_price=6.0),
+    ], TODAY)
+    assert v["status"] == "ok" and v["fuel_savings"] == 0
 
 
 @pytest.mark.parametrize(("litres", "km", "source", "savings"), [
@@ -449,7 +479,7 @@ def test_savings_ignores_refuels_without_odometer():
 def test_baseline_switches_to_measured_after_1000_km(litres, km, source, savings):
     car = {**CAR, "petrol_l_per_100km": 10.0}
     v = lpg_view(car, [
-        pb(90000, 40, 240), pb(90000 + km, litres, 432), svc("lpg_install", 100000),
+        pb(90000, 40, 240), pb(90000 + km, litres, 432), svc("lpg_install", 100000), START,
         lpg(100500, 50, 150, petrol_price=6.0),
     ], TODAY)
     assert v["baseline_source"] == source and v["measured_km"] == km
@@ -458,14 +488,14 @@ def test_baseline_switches_to_measured_after_1000_km(litres, km, source, savings
 
 def test_no_baseline_status():
     car = {**CAR, "petrol_l_per_100km": None}
-    v = lpg_view(car, [svc("lpg_install", 100000), lpg(100500, 50, 150, petrol_price=6.0)], TODAY)
+    v = lpg_view(car, [svc("lpg_install", 100000), START, lpg(100500, 50, 150, petrol_price=6.0)], TODAY)
     assert v["status"] == "no_baseline"
     assert v["fuel_savings"] is None and v["net_savings"] is None
 
 
 def test_lpg_cost_and_payback():
     v = lpg_view(CAR, [
-        svc("lpg_install", 100000, 3000), svc("lpg_service", 100300, 200, date="2026-06-01"),
+        svc("lpg_install", 100000, 3000), START, svc("lpg_service", 100300, 200, date="2026-06-01"),
         lpg(100500, 50, 150, petrol_price=6.0),
     ], TODAY)
     assert v["lpg_cost"] == 3200
@@ -477,6 +507,7 @@ def test_lpg_cost_and_payback():
 def test_payback_forecast_month():
     v = lpg_view(CAR, [
         svc("lpg_install", 100000, 300, date="2026-01-01"),
+        lpg(100000, 40, 120, date="2026-01-01"),
         lpg(100500, 50, 150, date="2026-01-21", petrol_price=6.0),
     ], date(2026, 1, 21))
     assert v["payback_odometer"] == 101667
@@ -485,7 +516,7 @@ def test_payback_forecast_month():
 
 def test_payback_forecast_skipped_when_savings_near_zero():
     v = lpg_view(CAR, [
-        svc("lpg_install", 100000, 4000, date="2026-01-01"),
+        svc("lpg_install", 100000, 4000, date="2026-01-01"), START,
         lpg(100500, 50, 239.99, date="2026-01-10", petrol_price=6.0),
         lpg(101100, 60, 288, date="2026-02-10", petrol_price=6.0),
     ], date(2026, 2, 10))
@@ -495,7 +526,7 @@ def test_payback_forecast_skipped_when_savings_near_zero():
 
 
 def test_paid_back():
-    v = lpg_view(CAR, [svc("lpg_install", 100000, 50), lpg(100500, 50, 150, petrol_price=6.0)], TODAY)
+    v = lpg_view(CAR, [svc("lpg_install", 100000, 50), START, lpg(100500, 50, 150, petrol_price=6.0)], TODAY)
     assert v["paid_back"] is True and v["progress_pct"] == 100 and v["remaining"] == 0
     assert v["payback_odometer"] is None and v["net_savings"] == 40
 
