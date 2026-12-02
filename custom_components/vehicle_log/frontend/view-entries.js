@@ -186,8 +186,8 @@ export class VlEntries extends LitElement {
               </div>
               <div class="tile">
                 <div class="k">${v.lpg || v.lpg_mode ? t("last_consumption_pb") : t("last_consumption")}</div>
-                <div class="v">${c ? this._l100(c.last_l_per_100km) : "—"}</div>
-                ${c && lastSeg ? html`<div class="s">${t("refuel_on", { date: fmtShortDate(lastSeg.to_date) })}</div>` : nothing}
+                <div class="v">${lastSeg ? `${lastSeg.fuel === "petrol_lpg" ? "~" : ""}${this._l100(lastSeg.l_per_100km)}` : "—"}</div>
+                ${lastSeg ? html`<div class="s">${[lastSeg.fuel === "petrol_lpg" ? t("on_lpg") : null, t("refuel_on", { date: fmtShortDate(lastSeg.to_date) })].filter(Boolean).join(" · ")}</div>` : nothing}
               </div>
               ${v.lpg_mode ? this._lpgModeTile(v.lpg_mode) : nothing}
               ${v.lpg_mode ? this._lastLpgTile(v) : nothing}
@@ -247,7 +247,8 @@ export class VlEntries extends LitElement {
         e.price_per_litre === null || e.price_per_litre === undefined ? "" : `${fmtDec(e.price_per_litre, 2, 3)} zł/l`,
       ].filter(Boolean).join(" · ");
       const fuel = e.fuel_type === "LPG" ? "lpg" : "petrol";
-      const seg = (v.segments || []).find((s) => s.fuel === fuel && s.to_odometer === e.odometer && s.to_date === e.date);
+      const fuels = fuel === "lpg" ? ["lpg"] : ["petrol", "petrol_lpg"];
+      const seg = (v.segments || []).find((s) => fuels.includes(s.fuel) && s.to_odometer === e.odometer && s.to_date === e.date);
       return html`<button class="li" @click=${() => this._open(e)}>
         <div class="badge b-refuel refuel" title=${e.full_tank ? t("full_tank") : t("partial_tank")}>
           <ha-icon icon=${e.full_tank ? "mdi:gas-station" : "mdi:gas-station-outline"}></ha-icon>
@@ -256,7 +257,7 @@ export class VlEntries extends LitElement {
         <div class="m"><div class="t1">${title}</div><div class="t2">${sub}</div></div>
         <div class="e">
           <div class="t1">${fmtMoney(e.total)}</div>
-          ${seg ? html`<div class="t2">${fuel === "lpg" ? "~" : ""}${fmtDec(seg.l_per_100km, 1, 1)} l/100</div>` : nothing}
+          ${seg ? html`<div class="t2">${seg.fuel === "petrol" ? "" : "~"}${fmtDec(seg.l_per_100km, 1, 1)} l/100${seg.fuel === "petrol_lpg" ? ` ${t("on_lpg")}` : ""}</div>` : nothing}
         </div>
       </button>`;
     }

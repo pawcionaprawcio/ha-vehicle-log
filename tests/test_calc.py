@@ -17,6 +17,7 @@ from custom_components.vehicle_log.calc import (
     reminder_status,
     normalize_refuel,
     parse_date,
+    petrol_on_lpg_segments,
 )
 from custom_components.vehicle_log.const import (
     DEFAULT_SETTINGS,
@@ -372,6 +373,55 @@ def test_post_install_segment_needs_petrol_only_flag():
         (500, 1000), (1600, 2000),
     ]
     assert len(consumption_segments(refuels)) == 3
+
+
+def test_petrol_on_lpg_segment_spans_lpg_refuels():
+    # Mazda case: full Pb + LPG, LPG only for ~1000 km, then full Pb + LPG again.
+    refuels = [
+        pb(1000, 30, 180), lpg(1000, 30, 120), lpg(1300, 30, 120),
+        lpg(1600, 30, 120, full=False), pb(2000, 7, 42), lpg(2000, 30, 120),
+    ]
+    (s,) = petrol_on_lpg_segments(refuels, install_odometer=900)
+    assert (s["fuel"], s["from_odometer"], s["to_odometer"], s["km"]) == ("petrol_lpg", 1000, 2000, 1000)
+    assert s["litres"] == 7 and s["l_per_100km"] == pytest.approx(0.7)
+    assert s["cost"] == 42
+
+
+def test_petrol_on_lpg_segment_needs_lpg_refuel_in_between():
+    refuels = [pb(1000, 40, 240), pb(1500, 40, 240), lpg(1500, 30, 120), pb(1900, 5, 30)]
+    assert _spans(petrol_on_lpg_segments(refuels)) == [(1500, 1900)]
+
+
+def test_petrol_on_lpg_segment_skips_petrol_only_close_and_pre_install_start():
+    refuels = [
+        pb(800, 40, 240), lpg(1000, 30, 120), pb(1200, 5, 30),
+        lpg(1300, 30, 120), pb(1700, 40, 240, petrol_only=True),
+    ]
+    # 800 -> 1200 starts before the install; 1200 -> 1700 was driven on petrol only.
+    assert petrol_on_lpg_segments(refuels, install_odometer=900) == []
+    assert _spans(petrol_on_lpg_segments(refuels)) == [(800, 1200)]
+
+
+def test_petrol_on_lpg_segment_partial_petrol_counts_litres():
+    refuels = [pb(1000, 30, 180), lpg(1200, 30, 120), pb(1400, 3, 18, full=False),
+               lpg(1600, 30, 120), pb(2000, 4, 24)]
+    (s,) = petrol_on_lpg_segments(refuels)
+    assert s["litres"] == 7 and s["km"] == 1000
+
+
+def test_view_segments_include_petrol_on_lpg_but_baseline_does_not():
+    data = {
+        "vehicles": [CAR], "reminders": [], "settings": {},
+        "entries": [{**e, "id": str(i), "vehicle_id": "v1"} for i, e in enumerate([
+            svc("lpg_install", 99000), pb(100000, 30, 180), lpg(100000, 40, 120),
+            lpg(100500, 40, 120), pb(101000, 7, 42), lpg(101000, 40, 120),
+        ])],
+    }
+    v = build_view(data, TODAY)["vehicles"][0]
+    assert v["consumption"] is None
+    assert [s["fuel"] for s in v["segments"]] == ["lpg", "lpg", "petrol_lpg"]
+    assert v["segments"][-1]["l_per_100km"] == pytest.approx(0.7)
+    assert v["lpg"]["baseline_l_per_100km"] == 8.0
 
 
 def test_lpg_segments_full_to_full():
