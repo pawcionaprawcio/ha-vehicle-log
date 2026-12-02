@@ -196,6 +196,55 @@ def consumption_segments(
     )
 
 
+def petrol_on_lpg_segments(
+    refuels: list[dict], install_odometer: int | None = None
+) -> list[dict]:
+    """Petrol burnt while driving on LPG: full petrol to full petrol segments.
+
+    A segment counts when an LPG refuel lies inside it, its closing refuel is
+    not marked petrol only, and it starts after the install (if known). Only
+    petrol litres are summed. These never feed the petrol baseline.
+    """
+    segments: list[dict] = []
+    start_odo: int | None = None
+    litres = cost = 0.0
+    saw_lpg = False
+    for r in _sorted_refuels(refuels):
+        if _is_lpg(r):
+            saw_lpg = saw_lpg or start_odo is not None
+            continue
+        if start_odo is not None:
+            litres += r.get("litres") or 0
+            cost += r.get("total") or 0
+        if not r.get("full_tank"):
+            continue
+        if (
+            start_odo is not None
+            and saw_lpg
+            and r.get("petrol_only") is not True
+            and (install_odometer is None or start_odo > install_odometer)
+            and r["odometer"] > start_odo
+        ):
+            km = r["odometer"] - start_odo
+            segments.append(
+                {
+                    "fuel": "petrol_lpg",
+                    "from_odometer": start_odo,
+                    "to_odometer": r["odometer"],
+                    "to_date": r.get("date"),
+                    "km": km,
+                    "litres": litres,
+                    "cost": cost,
+                    "l_per_100km": litres / km * 100,
+                    "cost_per_100km": cost / km * 100,
+                }
+            )
+        start_odo = r["odometer"]
+        litres = cost = 0.0
+        saw_lpg = False
+    return segments
+
+
 def lpg_segments(refuels: list[dict]) -> list[dict]:
     """LPG full-tank to full-tank segments (LPG litres only; approximate)."""
     return _full_to_full(
@@ -520,6 +569,7 @@ def _vehicle_view(vehicle: dict, data: dict, today: date, settings: dict) -> dic
     point = lpg_install_point(entries)
     petrol = consumption_segments(refuels, point["odometer"] if point else None)
     lpg_segs = lpg_segments(refuels)
+    on_lpg = petrol_on_lpg_segments(refuels, point["odometer"] if point else None)
     has_lpg = (
         LPG in (vehicle.get("fuel_types") or [])
         or any(_is_lpg(r) for r in refuels)
@@ -545,7 +595,9 @@ def _vehicle_view(vehicle: dict, data: dict, today: date, settings: dict) -> dic
             lpg_mode_consumption(refuels, point["odometer"] if point else None)
             if has_lpg else None
         ),
-        "segments": sorted(petrol + lpg_segs, key=lambda s: s["to_odometer"]),
+        "segments": sorted(
+            petrol + lpg_segs + on_lpg, key=lambda s: s["to_odometer"]
+        ),
         "odometer_update": odometer_update_status(entries, today, settings),
         "entries": sorted(
             (

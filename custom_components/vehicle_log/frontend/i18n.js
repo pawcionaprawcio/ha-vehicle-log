@@ -219,6 +219,7 @@ const S = {
   measured_km: [(p) => `zmierzone, ${p.km}`, (p) => `measured, ${p.km}`],
   approximate: ["orientacyjnie", "approximate"],
   lpg_mode: ["Jazda na LPG", "Driving on LPG"],
+  on_lpg: ["na LPG", "on LPG"],
   lpg_mode_petrol: [(p) => `+ ${p.l} l Pb · orientacyjnie`, (p) => `+ ${p.l} l petrol · approximate`],
   lpg_mode_pending: ["po kilku tankowaniach LPG do pełna", "after a few full LPG refuels"],
   lpg_mode_line: [
