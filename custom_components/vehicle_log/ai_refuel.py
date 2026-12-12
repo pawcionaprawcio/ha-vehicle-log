@@ -299,17 +299,22 @@ async def recognize(
             env["DISABLE_AUTOUPDATER"] = "1"
             if token:
                 env["CLAUDE_CODE_OAUTH_TOKEN"] = token
-            proc = await asyncio.create_subprocess_exec(
-                path, "-p", prompt,
-                "--output-format", "json",
-                "--model", model,
-                "--allowedTools", "Read",
-                "--max-turns", str(MAX_TURNS),
-                cwd=tmp, env=env,
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    path, "-p", prompt,
+                    "--output-format", "json",
+                    "--model", model,
+                    "--allowedTools", "Read",
+                    "--max-turns", str(MAX_TURNS),
+                    cwd=tmp, env=env,
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            except OSError as err:
+                # the binary vanished or cannot be run since the check above
+                _LOGGER.warning("Could not start Claude Code: %s", err)
+                raise AiError("ai_not_configured") from None
             try:
                 stdout, stderr = await asyncio.wait_for(proc.communicate(), TIMEOUT_S)
             except TimeoutError:

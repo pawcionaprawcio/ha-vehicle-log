@@ -331,3 +331,18 @@ async def test_recognize_kills_process_on_cancel(hass, claude_bin):
             await task
     assert proc.killed
     assert not os.path.exists(calls[0]["cwd"])
+
+
+async def test_recognize_exec_oserror_is_not_configured(hass, claude_bin):
+    calls = []
+
+    async def fake_exec(*argv, **kw):
+        calls.append(kw)
+        raise PermissionError("exec format error")
+
+    with patch.object(ai_refuel.asyncio, "create_subprocess_exec", fake_exec), pytest.raises(
+        AiError
+    ) as err:
+        await ai_refuel.recognize(hass, _opts(claude_bin), [b"x"], VEHICLE, None, LPG_PB)
+    assert err.value.code == "ai_not_configured"
+    assert not os.path.exists(calls[0]["cwd"])
