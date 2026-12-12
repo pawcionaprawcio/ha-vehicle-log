@@ -17,7 +17,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .calc import YEAR_MAX, YEAR_MIN, entry_is_valid, entry_total, last_reading, normalize_refuel
-from .const import DEFAULT_SETTINGS, DOMAIN, FUEL_TYPES, SERVICE_TYPES
+from . import photos
+from .const import DEFAULT_SETTINGS, DOMAIN, FUEL_TYPES, MAX_PHOTOS, PHOTO_ID_RE, SERVICE_TYPES
 from .xlsx_import import ParsedVehicle
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,9 +46,12 @@ _ENTRY_DEFAULTS: dict[str, Any] = {
     "total": None, "part_numbers": "", "comment": "", "accessory": False,
     "fuel_type": None, "litres": None, "price_per_litre": None, "full_tank": False,
     "petrol_price": None, "petrol_only": False,
+    "ai": False, "ai_pending": False, "photos": [],
 }
 # Fields added after the first release; filled in on load for older records.
-_LATER_ENTRY_FIELDS = ("petrol_price", "petrol_only")
+_LATER_ENTRY_FIELDS = ("petrol_price", "petrol_only", "ai", "ai_pending", "photos")
+# AI origin marker and photos; an edit that leaves them out keeps the stored values.
+_AI_FIELDS = ("ai", "ai_pending", "photos")
 CONSUMPTION_MIN = 1
 CONSUMPTION_MAX = 50
 PETROL_PRICE_MAX = 50
@@ -166,6 +170,44 @@ def _check_bool(label: str, value: Any) -> bool:
     return value
 
 
+def _check_ai_flag(label: str, value: Any) -> bool:
+    """`ai` (entry was filled by AI) or `ai_pending` (not yet confirmed)."""
+    return _check_bool(label, value)
+
+
+def _check_photos(value: Any) -> list[str]:
+    """Photo ids of an AI entry: distinct, valid file names, at most MAX_PHOTOS."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError("photos must be a list")
+    if len(value) > MAX_PHOTOS:
+        raise ValueError(f"at most {MAX_PHOTOS} photos")
+    for photo_id in value:
+        if not isinstance(photo_id, str) or not PHOTO_ID_RE.fullmatch(photo_id):
+            raise ValueError("invalid photo id")
+    if len(set(value)) != len(value):
+        raise ValueError("photos must not repeat")
+    return list(value)
+
+
+def _check_ai_state(e: dict) -> None:
+    """Photos only while pending, and pending only on an AI entry."""
+    if e["ai_pending"] and not e["ai"]:
+        raise ValueError("ai_pending needs ai")
+    if e["photos"] and not e["ai_pending"]:
+        raise ValueError("photos are kept only until the entry is confirmed")
+
+
+def _repair_ai_state(e: dict) -> dict:
+    """Load-time counterpart of _check_ai_state: never drops photos, marks pending instead."""
+    if e["photos"] and not e["ai_pending"]:
+        e = {**e, "ai_pending": True}
+    if e["ai_pending"] and not e["ai"]:
+        e = {**e, "ai": True}
+    return e
+
+
 _AMOUNT_FIELDS = (
     "parts", "labour", "tax_pct", "discount_pct", "discount_amount", "total",
     "litres", "price_per_litre",
@@ -254,6 +296,8 @@ class VehicleLogStore:
         # Notified keys removed by edits since the last due check; their
         # persistent notifications still have to be dismissed.
         self._dropped: set[str] = set()
+        # Photo ids referenced at the last change; ids that drop out get deleted.
+        self._photo_refs: set[str] = set()
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -267,6 +311,7 @@ class VehicleLogStore:
             if not isinstance(data["notified"], list):
                 data["notified"] = []
         self._data = data
+        self._photo_refs = photos.referenced_photos(data)
 
     def _drop_invalid(self, data: dict) -> None:
         """Validate stored records without losing data.
@@ -357,14 +402,22 @@ class VehicleLogStore:
         entry_fixes["full_tank"] = lambda x: _check_bool("full_tank", x)
         entry_fixes["petrol_price"] = _check_petrol_price
         entry_fixes["petrol_only"] = lambda x: _check_bool("petrol_only", x)
+        entry_fixes["ai"] = lambda x: _check_ai_flag("ai", x)
+        entry_fixes["ai_pending"] = lambda x: _check_ai_flag("ai_pending", x)
+        entry_fixes["photos"] = _check_photos
 
         def handle_entry(e: dict) -> dict:
             if "kind" not in e:
                 raise ValueError("kind is missing")
             fixed = repair(e, entry_fixes, _ENTRY_DEFAULTS)
-            missing = {k: _ENTRY_DEFAULTS[k] for k in _LATER_ENTRY_FIELDS if k not in fixed}
+            missing = {
+                k: copy.copy(_ENTRY_DEFAULTS[k]) for k in _LATER_ENTRY_FIELDS if k not in fixed
+            }
             if missing:
                 fixed = {**fixed, **missing}
+            if fixed["photos"] is _ENTRY_DEFAULTS["photos"]:  # reset by repair(): own copy
+                fixed = {**fixed, "photos": []}
+            fixed = _repair_ai_state(fixed)
             self._normalize_entry(fixed, ids)
             if not entry_is_valid(fixed):
                 raise ValueError("entry values are out of range")
@@ -419,6 +472,12 @@ class VehicleLogStore:
 
     def _changed(self) -> None:
         self._store.async_delay_save(lambda: self._data, SAVE_DELAY)
+        refs = photos.referenced_photos(self._data)
+        gone, self._photo_refs = self._photo_refs - refs, refs
+        if gone:
+            self._hass.async_create_task(
+                photos.async_delete(self._hass, gone), "vehicle_log delete photos"
+            )
         for cb in list(self._listeners):
             cb()
 
@@ -460,6 +519,10 @@ class VehicleLogStore:
         e["full_tank"] = _check_bool("full_tank", e["full_tank"])
         e["petrol_price"] = _check_petrol_price(e["petrol_price"])
         e["petrol_only"] = _check_bool("petrol_only", e["petrol_only"])
+        e["ai"] = _check_ai_flag("ai", e["ai"])
+        e["ai_pending"] = _check_ai_flag("ai_pending", e["ai_pending"])
+        e["photos"] = _check_photos(e["photos"])
+        _check_ai_state(e)
         is_lpg = e["kind"] == "refuel" and e["fuel_type"] == LPG
         if not is_lpg:
             e["petrol_price"] = None
@@ -557,7 +620,11 @@ class VehicleLogStore:
         if not isinstance(raw_entries, list) or not 1 <= len(raw_entries) <= 2:
             raise ValueError("save 1 or 2 entries")
         vehicle_ids = self._vehicle_ids()
-        entries = [self._normalize_entry(e, vehicle_ids) for e in raw_entries]
+        stored = {x["id"]: x for x in self._data["entries"]}
+        entries = [
+            self._normalize_entry(self._keep_ai_fields(e, stored), vehicle_ids)
+            for e in raw_entries
+        ]
         if len({e["id"] for e in entries}) != len(entries):
             raise ValueError("entries must have different ids")
         for entry in entries:
@@ -588,6 +655,17 @@ class VehicleLogStore:
             raise
         self._changed()
         return copy.deepcopy(entries)
+
+    @staticmethod
+    def _keep_ai_fields(raw: Any, stored: dict[str, dict]) -> Any:
+        """An edit that leaves out the AI fields keeps the stored entry's values."""
+        if not isinstance(raw, dict):
+            return raw
+        existing = stored.get(raw.get("id")) if isinstance(raw.get("id"), str) else None
+        if existing is None:
+            return raw
+        kept = {k: copy.deepcopy(existing[k]) for k in _AI_FIELDS if k not in raw and k in existing}
+        return {**kept, **raw}
 
     def _add_lpg_fuel(self, vehicle_id: str) -> None:
         """An LPG install implies the vehicle now runs on LPG, if there is room."""
@@ -725,7 +803,9 @@ class VehicleLogStore:
                     counts["entries_skipped"] += 1
                     continue
                 entry = self._normalize_entry(
-                    {**raw, "id": None, "vehicle_id": vehicle["id"]}, vehicle_ids
+                    {**raw, "id": None, "vehicle_id": vehicle["id"],
+                     "ai": False, "ai_pending": False, "photos": []},
+                    vehicle_ids,
                 )
                 work["entries"].append(entry)
                 counts["entries_added"] += 1

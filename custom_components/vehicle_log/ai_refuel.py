@@ -19,7 +19,7 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import DOMAIN, MAX_PHOTOS
 from .store import (
     LPG,
     _check_amount,
@@ -29,7 +29,7 @@ from .store import (
     _check_time,
 )
 
-MAX_IMAGES = 5
+MAX_IMAGES = MAX_PHOTOS
 MAX_IMAGE_BYTES = 1_000_000
 MAX_TOTAL_BYTES = 2_500_000
 MAX_REFUELS = 2

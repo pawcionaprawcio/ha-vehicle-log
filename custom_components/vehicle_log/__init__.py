@@ -11,6 +11,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from . import photos
 from .ai_refuel import executable
 from .const import CONF_CLAUDE_PATH, DOMAIN, VERSION, panel_title
 from .due_check import async_check_due, async_start_due_checks
@@ -72,6 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(async_start_due_checks(hass, store))
     await async_check_due(hass, store, dt_util.now().date())
+    await photos.async_sweep(hass, store)
     return True
 
 

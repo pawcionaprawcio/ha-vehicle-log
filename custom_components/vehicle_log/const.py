@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import re
+
 DOMAIN = "vehicle_log"
+
+# Refuel photos kept for AI entries until the user confirms them.
+MAX_PHOTOS = 5
+PHOTO_ID_RE = re.compile(r"[0-9a-f]{32}\.(?:jpg|png|webp)")
 
 
 def is_polish(language: str | None) -> bool:
