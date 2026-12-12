@@ -123,12 +123,13 @@ export class VlRefuelForm extends VlForm {
   /** The two fuels of the dual form, LPG first, or null when a second fuel is not possible. */
   _dualFuels() {
     if (this.editing) return null;
-    let fuels = this._ownFuels;
-    if (fuels.length !== 2 && this.prefill && this.prefill2) {
-      fuels = [this.prefill.fuel_type, this.prefill2.fuel_type];
-    }
+    const own = this._ownFuels;
+    // two AI refuels: the pair is exactly their fuels, and only if the vehicle takes both
+    const fromAi = Boolean(this.prefill && this.prefill2);
+    const fuels = fromAi ? [this.prefill.fuel_type, this.prefill2.fuel_type] : own;
     // two refuels at one stop only make sense with an LPG install: LPG plus petrol
     if (fuels.length !== 2 || !fuels[0] || !fuels[1] || fuels[0] === fuels[1] || !fuels.includes(LPG)) return null;
+    if (fromAi && own.length && !fuels.every((f) => own.includes(f))) return null;
     return fuels[1] === LPG ? [fuels[1], fuels[0]] : [...fuels];
   }
 
@@ -198,7 +199,7 @@ export class VlRefuelForm extends VlForm {
       : "";
     if (pair) {
       // put each AI refuel in the section of its fuel; LPG goes first
-      const [a, b] = ai.fuel_type === pair[1] || this.prefill2.fuel_type === pair[0] ? [this.prefill2, ai] : [ai, this.prefill2];
+      const [a, b] = ai.fuel_type === pair[0] ? [ai, this.prefill2] : [this.prefill2, ai];
       this._setDual(true);
       for (const k of AMOUNTS) this._f[k] = a[k] !== null && a[k] !== undefined ? toField(a[k]) : "";
       for (const k of AMOUNTS) this._f2[k] = b[k] !== null && b[k] !== undefined ? toField(b[k]) : "";
