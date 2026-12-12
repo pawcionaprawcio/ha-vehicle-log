@@ -318,7 +318,7 @@ async def test_daily_tick_sweeps(hass, ws, freezer):
 
     stale = "f" * 32 + ".jpg"
     now = datetime(2026, 12, 13, 9, 0, 0, tzinfo=dt_util.DEFAULT_TIME_ZONE)
-    _put(hass, stale, age_s=25 * 3600)
+    _put(hass, stale, age_s=30 * 24 * 3600)
     freezer.move_to(now)
     async_fire_time_changed(hass, now)
     await hass.async_block_till_done()
