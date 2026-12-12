@@ -297,22 +297,16 @@ class VehicleLogPanel extends LitElement {
     this._setView(e.detail);
   }
 
-  /** AI result -> one prefilled refuel form per recognised refuel, shown in sequence. */
+  /** AI result -> one prefilled refuel form; two refuels open it with both fuels. */
   _onRecognized(e) {
     const r = e.detail || {};
     const common = { odometer: r.odometer ?? null, date: r.date || null, time: r.time || null };
-    const refuels = r.refuels?.length ? r.refuels : [{}];
-    const queue = refuels.map((x) => ({ ...common, ...x }));
-    this._sheet = this._aiStep(queue, 0, r.notes || "");
-  }
-
-  _aiStep(queue, i, note) {
-    return {
+    const [first = {}, second = null] = r.refuels || [];
+    this._sheet = {
       type: "refuel",
-      prefill: queue[i],
-      note,
-      step: queue.length > 1 ? t("ai_step", { i: i + 1, n: queue.length }) : "",
-      next: i + 1 < queue.length ? () => this._aiStep(queue, i + 1, note) : null,
+      prefill: { ...common, ...first },
+      prefill2: second ? { ...common, ...second } : null,
+      note: r.notes || "",
     };
   }
 
@@ -355,8 +349,7 @@ class VehicleLogPanel extends LitElement {
   _renderSheet() {
     const s = this._sheet;
     if (!s) return nothing;
-    // A form closes itself right after "saved"; only drop the sheet if "saved"
-    // did not already move on to the next form of an AI sequence.
+    // only drop the sheet if it is still the one that asked to close
     const close = () => {
       if (this._sheet === s) this._sheet = null;
     };
@@ -368,15 +361,10 @@ class VehicleLogPanel extends LitElement {
     const p = { hass: this.hass, view: this._view, vehicle: this._vehicle, entry: s.entry };
     const on = { close, saved: (e) => this._onSaved(e) };
     switch (s.type) {
-      case "refuel": {
-        const saved = (e) => {
-          this._onSaved(e);
-          if (s.next) this._sheet = s.next();
-        };
+      case "refuel":
         return html`<vl-refuel-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle} .entry=${p.entry}
-          .prefill=${s.prefill || null} .note=${s.note || ""} .step=${s.step || ""}
-          ?narrow=${this.narrow} @close=${on.close} @saved=${saved}></vl-refuel-form>`;
-      }
+          .prefill=${s.prefill || null} .prefill2=${s.prefill2 || null} .note=${s.note || ""}
+          ?narrow=${this.narrow} @close=${on.close} @saved=${on.saved}></vl-refuel-form>`;
       case "ai_refuel":
         return html`<vl-ai-refuel-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle}
           ?narrow=${this.narrow} @close=${on.close} @recognized=${(e) => this._onRecognized(e)}

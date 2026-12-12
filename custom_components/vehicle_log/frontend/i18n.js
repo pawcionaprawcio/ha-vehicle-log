@@ -258,7 +258,12 @@ const S = {
   ai_recognizing: ["Rozpoznaję… (do 30 s)", "Recognising… (up to 30 s)"],
   ai_manual: ["Wypełnij ręcznie", "Fill in manually"],
   ai_filled: ["Uzupełnione przez AI — sprawdź pola", "Filled in by AI — check the fields"],
-  ai_step: [(p) => `${p.i} z ${p.n}`, (p) => `${p.i} of ${p.n}`],
+  second_fuel: ["Dodaj drugie paliwo", "Add a second fuel"],
+  second_fuel_hint: ["Dwa tankowania na jednym postoju, np. LPG i Pb95", "Two refuels at one stop, e.g. LPG and Pb95"],
+  ai_second_refuel: [
+    (p) => `Drugie tankowanie (${p.fuel}: ${p.litres} l, ${p.total} zł) dodaj osobno.`,
+    (p) => `Add the second refuel (${p.fuel}: ${p.litres} l, ${p.total} zł) separately.`,
+  ],
   err_ai_not_configured: ["AI nie jest skonfigurowane (opcje integracji).", "AI is not configured (integration options)."],
   err_ai_busy: ["Trwa już inne rozpoznawanie — spróbuj za chwilę.", "Another recognition is running — try again shortly."],
   err_ai_timeout: ["AI nie odpowiedziało na czas. Spróbuj ponownie.", "The AI did not answer in time. Try again."],

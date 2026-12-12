@@ -16,7 +16,7 @@ The sample data below is made up (an Ursus C-330 tractor, an Izera and a Polonez
 
 ## Features
 
-- Several vehicles, each with its own odometer, entries and reminders, and one or two fuel types (e.g. Pb95 + LPG). The refuel form offers only that vehicle's fuels, and hides the choice when the vehicle has just one.
+- Several vehicles, each with its own odometer, entries and reminders, and one or two fuel types (e.g. Pb95 + LPG). The refuel form offers only that vehicle's fuels, and hides the choice when the vehicle has just one. For a vehicle with two fuels, "Add a second fuel" in the refuel form enters both refuels of one stop (e.g. LPG and Pb95) together: amounts per fuel, one odometer, date and full-tank switch, and the LPG refuel takes its petrol price from the petrol part. Both are saved together or not at all, as two entries.
 - Service entries (oil, filters, brakes, tyres, ...), refuels and odometer updates.
 - Fuel consumption (L/100 km) calculated from full-tank refuels, per fuel.
 - In the entries list, a full-tank refuel has a check mark on its pump icon; a partial refuel shows an outlined pump and "(partial)".
@@ -65,7 +65,7 @@ The vehicle card in the entries tab shows the total saved and, when the LPG cost
 
 ## Refuel with AI (optional)
 
-"Refuel with AI" in the add menu takes 1–5 photos (odometer, the dispenser after filling, the price board) and opens the refuel form filled in with the odometer, fuel, litres, price, amount and, for LPG, the petrol price from the board. Nothing is saved automatically: check the fields and press Save. When the photos show two refuels at the same stop (for example LPG and Pb95), two forms open one after the other.
+"Refuel with AI" in the add menu takes 1–5 photos (odometer, the dispenser after filling, the price board) and opens the refuel form filled in with the odometer, fuel, litres, price, amount and, for LPG, the petrol price from the board. Nothing is saved automatically: check the fields and press Save. When the photos show two refuels at the same stop (for example LPG and Pb95), the form opens with both fuels, one below the other, so all numbers can be checked at once.
 
 It runs the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI on your Home Assistant as a subprocess, using your Claude subscription. No other integration or add-on is needed at run time.
 
