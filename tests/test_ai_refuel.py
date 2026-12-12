@@ -214,6 +214,7 @@ async def test_recognize_argv_and_env(hass, claude_bin):
     assert "--output-format json" in joined
     assert "--model sonnet" in joined
     assert "--allowedTools Read" in joined
+    assert "--max-turns 10" in joined
     assert all(TOKEN not in a for a in argv)
     assert kw["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == TOKEN
     assert kw["env"]["HOME"]

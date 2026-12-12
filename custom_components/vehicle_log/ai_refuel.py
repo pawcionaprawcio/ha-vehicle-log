@@ -36,6 +36,8 @@ MAX_REFUELS = 2
 TIMEOUT_S = 120
 ODOMETER_JUMP_MAX = 5000
 PRICE_TOLERANCE = 0.02
+# The CLI counts every Read as a turn: 5 photos + the answer, with room to spare.
+MAX_TURNS = 10
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -302,7 +304,7 @@ async def recognize(
                 "--output-format", "json",
                 "--model", model,
                 "--allowedTools", "Read",
-                "--max-turns", "3",
+                "--max-turns", str(MAX_TURNS),
                 cwd=tmp, env=env,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
