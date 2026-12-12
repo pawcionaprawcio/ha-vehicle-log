@@ -1,4 +1,4 @@
-import { VlForm, html, css, nothing, refuelDerivedKey, parseNum, badNum, intError, toField, fmtDec, fmtInt, todayIso, nowTime, storage } from "./ui.js";
+import { VlForm, html, css, nothing, newId, refuelDerivedKey, parseNum, badNum, intError, toField, fmtDec, fmtInt, todayIso, nowTime, storage } from "./ui.js";
 import { LIMITS } from "./ui.js";
 import { t as tr, fuelLabel } from "./i18n.js";
 
@@ -12,10 +12,21 @@ export class VlRefuelForm extends VlForm {
     _f: { state: true },
     _showTax: { state: true },
     _showComment: { state: true },
+    // AI suggestion for a new refuel: {odometer, date, time, fuel_type, litres, price_per_litre, total, petrol_price}
+    prefill: { attribute: false },
+    note: { attribute: false },
+    step: { attribute: false },
   };
   static styles = [
     VlForm.styles,
     css`
+      .ai-note {
+        display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; font-size: 14px;
+        background: color-mix(in srgb, var(--warning-color, #ffa600) 16%, transparent);
+        --mdc-icon-size: 20px;
+      }
+      .ai-note ha-icon { color: var(--warning-color, #ffa600); flex: none; }
+      .ai-note .sub { display: block; color: var(--secondary-text-color, #727272); font-size: 13px; margin-top: 2px; }
       .seg { display: flex; border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.5)); border-radius: 24px; overflow: hidden; }
       .seg button {
         flex: 1; min-width: 0; height: 48px; min-height: 48px; padding: 0 8px; border: 0; border-radius: 0;
@@ -32,7 +43,13 @@ export class VlRefuelForm extends VlForm {
   ];
 
   willUpdate(changed) {
-    if (changed.has("entry") || !this._f) this._init();
+    if (changed.has("prefill") && this.prefill && !this.editing) {
+      // The panel reuses this element for the next form of an AI sequence:
+      // a fresh id keeps the second save from overwriting the first refuel.
+      this._newId = newId();
+      this._error = "";
+    }
+    if (changed.has("entry") || changed.has("prefill") || !this._f) this._init();
   }
 
   /** Fuels to offer: the vehicle's own, or the whole catalog for a vehicle without any set. */
@@ -57,6 +74,8 @@ export class VlRefuelForm extends VlForm {
       fuel = [storage.get(`vehicle_log.fuel.${this.vehicle?.id}`), last?.fuel_type].find((x) => x && types.includes(x))
         || types[0] || "";
     }
+    const ai = !this.editing && this.prefill ? this.prefill : null;
+    if (ai?.fuel_type) fuel = ai.fuel_type;
     const known = !fuel || types.includes(fuel);
     this._order = [];
     this._f = {
@@ -74,12 +93,29 @@ export class VlRefuelForm extends VlForm {
       petrol_price: toField(e.petrol_price),
       petrol_only: Boolean(e.petrol_only),
     };
+    if (ai) {
+      for (const k of [...AMOUNTS, "odometer", "petrol_price"]) {
+        if (ai[k] !== null && ai[k] !== undefined) this._f[k] = toField(ai[k]);
+      }
+      if (ai.date) this._f.date = ai.date;
+      if (ai.time) this._f.time = ai.time;
+      // an untouched complete triple would be sent as-is; let the backend derive the price
+      if (AMOUNTS.every((k) => parseNum(this._f[k]) !== null)) this._f.price_per_litre = "";
+    }
     this._showTax = Boolean(e.tax_pct);
     this._showComment = Boolean(e.comment);
   }
 
   get heading() {
-    return tr("refuel");
+    return this.step ? `${tr("refuel")} · ${this.step}` : tr("refuel");
+  }
+
+  _renderAiNote() {
+    if (!this.prefill || this.editing) return nothing;
+    return html`<div class="ai-note" role="note">
+      <ha-icon icon="mdi:creation"></ha-icon>
+      <span>${tr("ai_filled")}${this.note ? html`<span class="sub">${this.note}</span>` : nothing}</span>
+    </div>`;
   }
 
   _set(key, value) {
@@ -213,7 +249,7 @@ export class VlRefuelForm extends VlForm {
   renderBody() {
     const f = this._f;
     return html`<div class="body">
-      ${this._renderFuel()} ${this._amount(tr("amount"), "total", "zł")}
+      ${this._renderAiNote()} ${this._renderFuel()} ${this._amount(tr("amount"), "total", "zł")}
       <div class="row">
         ${this._amount(tr("price_per_litre"), "price_per_litre", "zł/l")} ${this._amount(tr("litres"), "litres", "l")}
       </div>

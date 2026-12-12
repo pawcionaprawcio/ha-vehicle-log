@@ -71,7 +71,7 @@ DEFAULT_SETTINGS: dict = {
     "odometer_reminder_days": 120,
 }
 
-VERSION = "0.4.8"
+VERSION = "0.5.0"
 
 # Options for the AI refuel (Claude Code CLI run as a subprocess).
 CONF_CLAUDE_PATH = "claude_path"

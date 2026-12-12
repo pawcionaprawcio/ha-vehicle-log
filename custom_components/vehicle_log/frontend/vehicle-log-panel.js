@@ -3,6 +3,7 @@ import { t, setLanguage, localizeTypes } from "./i18n.js";
 import "./view-entries.js";
 import "./form-entry.js";
 import "./form-refuel.js";
+import "./form-ai-refuel.js";
 import "./form-odometer.js";
 import "./form-reminder.js";
 import "./form-vehicle.js";
@@ -296,9 +297,29 @@ class VehicleLogPanel extends LitElement {
     this._setView(e.detail);
   }
 
+  /** AI result -> one prefilled refuel form per recognised refuel, shown in sequence. */
+  _onRecognized(e) {
+    const r = e.detail || {};
+    const common = { odometer: r.odometer ?? null, date: r.date || null, time: r.time || null };
+    const refuels = r.refuels?.length ? r.refuels : [{}];
+    const queue = refuels.map((x) => ({ ...common, ...x }));
+    this._sheet = this._aiStep(queue, 0, r.notes || "");
+  }
+
+  _aiStep(queue, i, note) {
+    return {
+      type: "refuel",
+      prefill: queue[i],
+      note,
+      step: queue.length > 1 ? t("ai_step", { i: i + 1, n: queue.length }) : "",
+      next: i + 1 < queue.length ? () => this._aiStep(queue, i + 1, note) : null,
+    };
+  }
+
   _addItems() {
     const choices = [
       ["refuel", t("refuel"), "mdi:gas-station"],
+      ...(this._view?.ai_available ? [["ai_refuel", t("ai_refuel"), "mdi:camera"]] : []),
       ["service", t("service"), "mdi:wrench"],
       ["odometer", t("odometer_reading"), "mdi:counter"],
     ];
@@ -334,7 +355,11 @@ class VehicleLogPanel extends LitElement {
   _renderSheet() {
     const s = this._sheet;
     if (!s) return nothing;
-    const close = () => (this._sheet = null);
+    // A form closes itself right after "saved"; only drop the sheet if "saved"
+    // did not already move on to the next form of an AI sequence.
+    const close = () => {
+      if (this._sheet === s) this._sheet = null;
+    };
     if (s.type === "menu") {
       return html`<div class="overlay dim" @click=${close}>
         <div class="menu" @click=${(e) => e.stopPropagation()}>${this._addItems()}</div>
@@ -343,9 +368,19 @@ class VehicleLogPanel extends LitElement {
     const p = { hass: this.hass, view: this._view, vehicle: this._vehicle, entry: s.entry };
     const on = { close, saved: (e) => this._onSaved(e) };
     switch (s.type) {
-      case "refuel":
+      case "refuel": {
+        const saved = (e) => {
+          this._onSaved(e);
+          if (s.next) this._sheet = s.next();
+        };
         return html`<vl-refuel-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle} .entry=${p.entry}
-          ?narrow=${this.narrow} @close=${on.close} @saved=${on.saved}></vl-refuel-form>`;
+          .prefill=${s.prefill || null} .note=${s.note || ""} .step=${s.step || ""}
+          ?narrow=${this.narrow} @close=${on.close} @saved=${saved}></vl-refuel-form>`;
+      }
+      case "ai_refuel":
+        return html`<vl-ai-refuel-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle}
+          ?narrow=${this.narrow} @close=${on.close} @recognized=${(e) => this._onRecognized(e)}
+          @manual=${() => (this._sheet = { type: "refuel" })}></vl-ai-refuel-form>`;
       case "odometer":
         return html`<vl-odometer-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle} .entry=${p.entry}
           ?narrow=${this.narrow} @close=${on.close} @saved=${on.saved}></vl-odometer-form>`;

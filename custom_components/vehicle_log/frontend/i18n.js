@@ -242,6 +242,29 @@ const S = {
     (p) => `${p.n} ${plural(p.n, "refuel", "refuels", "refuels")} without a petrol price left out of the savings`,
   ],
 
+  // AI refuel
+  ai_refuel: ["Tankowanie z AI", "Refuel with AI"],
+  ai_photos_hint: [
+    "Dodaj zdjęcia licznika, dystrybutora i tablicy z cenami (do 5). Zdjęcia są usuwane zaraz po rozpoznaniu.",
+    "Add photos of the odometer, the dispenser and the price board (up to 5). Photos are deleted right after recognition.",
+  ],
+  ai_add_photo: ["Zrób / dodaj zdjęcie", "Take / add photo"],
+  ai_remove_photo: ["Usuń zdjęcie", "Remove photo"],
+  ai_photo_n: [(p) => `Zdjęcie ${p.n}`, (p) => `Photo ${p.n}`],
+  ai_max_photos: [(p) => `Najwyżej ${p.n} zdjęć.`, (p) => `At most ${p.n} photos.`],
+  ai_need_photo: ["Dodaj przynajmniej jedno zdjęcie.", "Add at least one photo."],
+  ai_photo_error: ["Nie udało się przygotować zdjęcia.", "Could not prepare the photo."],
+  ai_recognize: ["Rozpoznaj", "Recognise"],
+  ai_recognizing: ["Rozpoznaję… (do 30 s)", "Recognising… (up to 30 s)"],
+  ai_manual: ["Wypełnij ręcznie", "Fill in manually"],
+  ai_filled: ["Uzupełnione przez AI — sprawdź pola", "Filled in by AI — check the fields"],
+  ai_step: [(p) => `${p.i} z ${p.n}`, (p) => `${p.i} of ${p.n}`],
+  err_ai_not_configured: ["AI nie jest skonfigurowane (opcje integracji).", "AI is not configured (integration options)."],
+  err_ai_busy: ["Trwa już inne rozpoznawanie — spróbuj za chwilę.", "Another recognition is running — try again shortly."],
+  err_ai_timeout: ["AI nie odpowiedziało na czas. Spróbuj ponownie.", "The AI did not answer in time. Try again."],
+  err_ai_auth: ["Claude nie jest zalogowany — sprawdź token w opcjach integracji.", "Claude is not logged in — check the token in the integration options."],
+  err_ai_failed: ["Nie udało się rozpoznać zdjęć. Spróbuj ponownie albo wypełnij ręcznie.", "Could not read the photos. Try again or fill in manually."],
+
   // odometer form
   update_odometer: ["Aktualizuj przebieg", "Update odometer"],
   need_odometer: ["Podaj poprawny przebieg.", "Enter a valid odometer value."],
