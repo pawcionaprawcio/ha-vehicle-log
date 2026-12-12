@@ -201,6 +201,41 @@ async def test_delete_entry_and_vehicle_delete_photos(hass):
     assert _exists(hass, P3)
 
 
+async def test_photos_deleted_only_after_data_is_saved(hass, hass_storage):
+    store = await _store(hass)
+    _put(hass, P1)
+    v = await store.async_save_vehicle({"name": "Car"})
+    e = await store.async_save_entry(_refuel(v["id"], ai=True, ai_pending=True, photos=[P1]))
+    await hass.async_block_till_done()
+    seen = []
+    real_save = store._store.async_save
+
+    async def save(data):
+        seen.append(_exists(hass, P1))
+        await real_save(data)
+
+    with patch.object(store._store, "async_save", save):
+        await store.async_save_entry({**e, "ai_pending": False, "photos": []})
+        await hass.async_block_till_done()
+    assert seen and seen[0] is True  # the file was still there while saving
+    stored = hass_storage[DOMAIN]["data"]["entries"][0]
+    assert stored["photos"] == [] and stored["ai_pending"] is False
+    assert not _exists(hass, P1)
+
+
+async def test_photos_kept_when_save_fails(hass, caplog):
+    store = await _store(hass)
+    _put(hass, P1)
+    v = await store.async_save_vehicle({"name": "Car"})
+    e = await store.async_save_entry(_refuel(v["id"], ai=True, ai_pending=True, photos=[P1]))
+    await hass.async_block_till_done()
+    with patch.object(store._store, "async_save", side_effect=OSError("disk full")):
+        await store.async_delete_entry(e["id"])
+        await hass.async_block_till_done()
+    assert _exists(hass, P1)
+    assert "Could not save" in caplog.text
+
+
 async def test_photo_delete_errors_are_logged_not_raised(hass, caplog):
     store = await _store(hass)
     v = await store.async_save_vehicle({"name": "Car"})

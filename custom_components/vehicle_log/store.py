@@ -476,10 +476,22 @@ class VehicleLogStore:
         gone, self._photo_refs = self._photo_refs - refs, refs
         if gone:
             self._hass.async_create_task(
-                photos.async_delete(self._hass, gone), "vehicle_log delete photos"
+                self._async_save_then_delete(gone), "vehicle_log delete photos"
             )
         for cb in list(self._listeners):
             cb()
+
+    async def _async_save_then_delete(self, gone: set[str]) -> None:
+        """Delete dropped photo files only once the data without them is on disk.
+
+        If the save fails the files stay; the daily sweep removes them later.
+        """
+        try:
+            await self._store.async_save(self._data)
+        except Exception as err:  # noqa: BLE001 - never lose photos on a failed save
+            _LOGGER.warning("Could not save vehicle_log data, photos kept: %s", err)
+            return
+        await photos.async_delete(self._hass, gone)
 
     # -- helpers ---------------------------------------------------------
 
