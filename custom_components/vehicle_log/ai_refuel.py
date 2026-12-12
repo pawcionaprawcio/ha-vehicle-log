@@ -8,9 +8,16 @@ make sense, so the form never gets something the user would not catch.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
+import os
 import re
+import shutil
+import tempfile
 from typing import Any
+
+from homeassistant.util import dt as dt_util
 
 from .store import (
     LPG,
@@ -28,6 +35,19 @@ MAX_REFUELS = 2
 TIMEOUT_S = 120
 ODOMETER_JUMP_MAX = 5000
 PRICE_TOLERANCE = 0.02
+
+_LOGGER = logging.getLogger(__name__)
+
+# One recognition at a time: a second tap gets "ai_busy" instead of a queue.
+_LOCK = asyncio.Lock()
+
+_AUTH_RE = re.compile(
+    r"/login|not logged in|unauthori[sz]ed|invalid.{0,20}(token|api key)|\b401\b|oauth",
+    re.IGNORECASE,
+)
+_SECRET_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]+")
+# Environment passed through to the CLI; everything else is dropped.
+_ENV_KEEP = ("PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "TMPDIR")
 
 _REFUEL_KEYS = ("fuel_type", "litres", "price_per_litre", "total", "petrol_price")
 
@@ -188,3 +208,114 @@ def parse_result(text: str, *, fuel_choices: list[str], last_odometer: int | Non
         "refuels": refuels,
         "notes": " ".join(notes),
     }
+
+
+# --- subprocess runner -------------------------------------------------------
+
+
+def _sanitize(text: str, token: str) -> str:
+    if token:
+        text = text.replace(token, "***")
+    text = _SECRET_RE.sub("***", text)
+    text = " ".join(text.split())
+    return text[:200]
+
+
+def _write_images(images: list[bytes]) -> tuple[str, list[str]]:
+    tmp = tempfile.mkdtemp(prefix="vehicle_log_ai_")
+    names = []
+    for i, data in enumerate(images, start=1):
+        name = f"{i}.jpg"
+        with open(os.path.join(tmp, name), "wb") as fh:
+            fh.write(data)
+        names.append(name)
+    return tmp, names
+
+
+def _home(hass, token: str, tmp: str) -> str:
+    """HOME for the CLI: /config/claude/home if present, the real HOME when the
+    CLI uses its own login (no token), else the throwaway temp dir."""
+    home = hass.config.path("claude", "home")
+    if os.path.isdir(home):
+        return home
+    if not token and os.environ.get("HOME"):
+        return os.environ["HOME"]
+    return tmp
+
+
+def _envelope_result(stdout: bytes) -> tuple[bool, str]:
+    """Return (is_error, result text) from the `--output-format json` envelope."""
+    try:
+        env = json.loads(stdout.decode("utf-8", "replace"))
+    except ValueError:
+        raise AiError("ai_failed", "unexpected output from claude") from None
+    if not isinstance(env, dict):
+        raise AiError("ai_failed", "unexpected output from claude")
+    result = env.get("result")
+    return bool(env.get("is_error")), result if isinstance(result, str) else ""
+
+
+async def recognize(
+    hass,
+    options: dict,
+    images: list[bytes],
+    vehicle: dict,
+    last_odometer: int | None,
+    fuel_choices: list[str],
+) -> dict:
+    """Run Claude Code on the photos and return validated suggestions."""
+    path = (options.get("claude_path") or "").strip()
+    token = (options.get("claude_token") or "").strip()
+    model = (options.get("claude_model") or "").strip() or "sonnet"
+    if not path or not await hass.async_add_executor_job(os.access, path, os.X_OK):
+        raise AiError("ai_not_configured")
+    if _LOCK.locked():
+        raise AiError("ai_busy")
+
+    async with _LOCK:
+        tmp, names = await hass.async_add_executor_job(_write_images, images)
+        try:
+            today = dt_util.now().date().isoformat()
+            prompt = build_prompt(names, vehicle, last_odometer, today)
+            env = {k: os.environ[k] for k in _ENV_KEEP if k in os.environ}
+            env["HOME"] = _home(hass, token, tmp)
+            env["DISABLE_AUTOUPDATER"] = "1"
+            if token:
+                env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+            proc = await asyncio.create_subprocess_exec(
+                path, "-p", prompt,
+                "--output-format", "json",
+                "--model", model,
+                "--allowedTools", "Read",
+                "--max-turns", "3",
+                cwd=tmp, env=env,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), TIMEOUT_S)
+            except TimeoutError:
+                proc.kill()
+                await proc.wait()
+                _LOGGER.warning("Claude Code did not answer in %s s", TIMEOUT_S)
+                raise AiError("ai_timeout") from None
+        finally:
+            await hass.async_add_executor_job(shutil.rmtree, tmp, True)
+
+    err_text = stderr.decode("utf-8", "replace")
+    try:
+        is_error, result = _envelope_result(stdout)
+    except AiError:
+        if proc.returncode:
+            code = "ai_auth" if _AUTH_RE.search(err_text) else "ai_failed"
+            _LOGGER.warning("Claude Code failed (%s, exit %s)", code, proc.returncode)
+            raise AiError(code, _sanitize(err_text, token)) from None
+        raise
+    if is_error or proc.returncode:
+        reason = result or err_text
+        code = "ai_auth" if _AUTH_RE.search(reason) else "ai_failed"
+        _LOGGER.warning("Claude Code failed (%s, exit %s)", code, proc.returncode)
+        raise AiError(code, _sanitize(reason, token))
+    return parse_result(result, fuel_choices=fuel_choices, last_odometer=last_odometer)
+

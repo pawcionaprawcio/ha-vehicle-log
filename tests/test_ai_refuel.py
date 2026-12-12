@@ -125,3 +125,182 @@ def test_build_prompt_contains_context():
     p = build_prompt(["1.jpg", "2.jpg"], vehicle, 206000, "2026-12-12")
     for needle in ("1.jpg", "2.jpg", "LPG", "206000", "TRIP", "null", "2026-12-12"):
         assert needle in p
+
+
+# --- subprocess runner -------------------------------------------------------
+
+import asyncio  # noqa: E402
+import os  # noqa: E402
+import stat  # noqa: E402
+from unittest.mock import patch  # noqa: E402
+
+TOKEN = "sk-ant-oat01-SECRET-test-token"
+VEHICLE = {"id": "v1", "name": "Test car", "fuel_types": LPG_PB}
+
+
+class FakeProc:
+    def __init__(self, stdout=b"", stderr=b"", returncode=0, wait=None, on_call=None):
+        self._stdout, self._stderr = stdout, stderr
+        self.returncode = returncode
+        self._wait = wait
+        self._on_call = on_call
+        self.killed = False
+
+    async def communicate(self):
+        if self._on_call:
+            self._on_call()
+        if self._wait is not None:
+            await self._wait()
+        return self._stdout, self._stderr
+
+    def kill(self):
+        self.killed = True
+
+    async def wait(self):
+        return self.returncode
+
+
+def _envelope(result, is_error=False):
+    return json.dumps({"type": "result", "is_error": is_error, "result": result}).encode()
+
+
+@pytest.fixture
+def claude_bin(tmp_path):
+    path = tmp_path / "claude"
+    path.write_text("#!/bin/sh\n")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return str(path)
+
+
+def _opts(path, token=TOKEN, model="sonnet"):
+    return {"claude_path": path, "claude_token": token, "claude_model": model}
+
+
+async def _run(hass, opts, proc, images=(b"img-1", b"img-2"), calls=None):
+    async def fake_exec(*argv, **kw):
+        if calls is not None:
+            calls.append((argv, kw))
+        return proc
+
+    with patch.object(ai_refuel.asyncio, "create_subprocess_exec", fake_exec):
+        return await ai_refuel.recognize(
+            hass, opts, list(images), VEHICLE, 206000, LPG_PB
+        )
+
+
+async def test_recognize_success(hass, claude_bin):
+    proc = FakeProc(stdout=_envelope(json.dumps(TWO)))
+    r = await _run(hass, _opts(claude_bin), proc)
+    assert r["odometer"] == 206290
+    assert [x["fuel_type"] for x in r["refuels"]] == ["LPG", "Pb95"]
+
+
+async def test_recognize_argv_and_env(hass, claude_bin):
+    seen = {}
+    calls = []
+
+    def on_call():
+        argv, kw = calls[0]
+        cwd = kw["cwd"]
+        seen["cwd"] = cwd
+        seen["files"] = {n: open(os.path.join(cwd, n), "rb").read() for n in sorted(os.listdir(cwd))}
+
+    proc = FakeProc(stdout=_envelope(json.dumps(TWO)), on_call=on_call)
+    await _run(hass, _opts(claude_bin), proc, calls=calls)
+    argv, kw = calls[0]
+    assert argv[0] == claude_bin
+    assert "-p" in argv
+    joined = " ".join(argv)
+    assert "--output-format json" in joined
+    assert "--model sonnet" in joined
+    assert "--allowedTools Read" in joined
+    assert all(TOKEN not in a for a in argv)
+    assert kw["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == TOKEN
+    assert kw["env"]["HOME"]
+    assert seen["files"] == {"1.jpg": b"img-1", "2.jpg": b"img-2"}
+    assert not os.path.exists(seen["cwd"])
+
+
+async def test_recognize_without_token_has_no_token_env(hass, claude_bin):
+    calls = []
+    proc = FakeProc(stdout=_envelope(json.dumps(TWO)))
+    await _run(hass, _opts(claude_bin, token=""), proc, calls=calls)
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in calls[0][1]["env"]
+
+
+async def test_recognize_timeout(hass, claude_bin):
+    calls = []
+
+    async def forever():
+        await asyncio.sleep(10)
+
+    proc = FakeProc(wait=forever)
+    with patch.object(ai_refuel, "TIMEOUT_S", 0.05), pytest.raises(AiError) as err:
+        await _run(hass, _opts(claude_bin), proc, calls=calls)
+    assert err.value.code == "ai_timeout"
+    assert proc.killed
+    assert not os.path.exists(calls[0][1]["cwd"])
+
+
+async def test_recognize_not_logged_in(hass, claude_bin):
+    proc = FakeProc(stdout=_envelope("Not logged in · Please run /login", is_error=True), returncode=1)
+    with pytest.raises(AiError) as err:
+        await _run(hass, _opts(claude_bin), proc)
+    assert err.value.code == "ai_auth"
+
+
+async def test_recognize_is_error_with_exit_zero_is_auth(hass, claude_bin):
+    proc = FakeProc(stdout=_envelope("Invalid API key · Please run /login", is_error=True), returncode=0)
+    with pytest.raises(AiError) as err:
+        await _run(hass, _opts(claude_bin), proc)
+    assert err.value.code == "ai_auth"
+
+
+async def test_recognize_failure_sanitized(hass, claude_bin):
+    calls = []
+    proc = FakeProc(stderr=f"boom: env token={TOKEN} crashed".encode(), returncode=1)
+    with pytest.raises(AiError) as err:
+        await _run(hass, _opts(claude_bin), proc, calls=calls)
+    assert err.value.code == "ai_failed"
+    assert TOKEN not in str(err.value)
+    assert "SECRET" not in str(err.value)
+    assert not os.path.exists(calls[0][1]["cwd"])
+
+
+async def test_recognize_busy(hass, claude_bin):
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def blocked():
+        started.set()
+        await release.wait()
+
+    first = FakeProc(stdout=_envelope(json.dumps(TWO)), wait=blocked)
+
+    async def fake_exec(*argv, **kw):
+        return first
+
+    with patch.object(ai_refuel.asyncio, "create_subprocess_exec", fake_exec):
+        task = asyncio.ensure_future(
+            ai_refuel.recognize(hass, _opts(claude_bin), [b"x"], VEHICLE, None, LPG_PB)
+        )
+        await started.wait()
+        with pytest.raises(AiError) as err:
+            await ai_refuel.recognize(hass, _opts(claude_bin), [b"y"], VEHICLE, None, LPG_PB)
+        assert err.value.code == "ai_busy"
+        release.set()
+        r = await task
+    assert r["odometer"] == 206290
+
+
+async def test_recognize_missing_binary(hass, tmp_path):
+    with pytest.raises(AiError) as err:
+        await _run(hass, _opts(str(tmp_path / "nope")), FakeProc())
+    assert err.value.code == "ai_not_configured"
+
+
+async def test_recognize_garbage_envelope(hass, claude_bin):
+    proc = FakeProc(stdout=b"not json at all")
+    with pytest.raises(AiError) as err:
+        await _run(hass, _opts(claude_bin), proc)
+    assert err.value.code == "ai_failed"
