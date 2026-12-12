@@ -40,6 +40,10 @@ export class VlEntries extends LitElement {
         background: var(--success-color, #43a047); color: #fff;
         box-shadow: 0 0 0 2px var(--ha-card-background, var(--card-background-color, #fff));
       }
+      .t1.with-chip { display: flex; align-items: center; gap: 6px; }
+      .t1.with-chip .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .chip.sm { flex: none; font-size: 11px; padding: 2px 8px; border-radius: 10px; }
+      .t3 { margin-top: 4px; display: flex; }
       .stale { padding: 4px 16px 0; font-size: 13px; color: var(--warning-color, #ffa600); }
       .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 16px 16px; }
       .tile {
@@ -254,7 +258,13 @@ export class VlEntries extends LitElement {
           <ha-icon icon=${e.full_tank ? "mdi:gas-station" : "mdi:gas-station-outline"}></ha-icon>
           ${e.full_tank ? html`<span class="full-mark" aria-label=${t("full_tank")}><ha-icon icon="mdi:check-bold"></ha-icon></span>` : nothing}
         </div>
-        <div class="m"><div class="t1">${title}</div><div class="t2">${sub}</div></div>
+        <div class="m">
+          ${e.ai && !e.ai_pending
+            ? html`<div class="t1 with-chip"><span class="tt">${title}</span><span class="chip sm">${t("ai_chip")}</span></div>`
+            : html`<div class="t1">${title}</div>`}
+          <div class="t2">${sub}</div>
+          ${e.ai_pending ? html`<div class="t3"><span class="chip sm c-warn">${t("ai_chip_pending")}</span></div>` : nothing}
+        </div>
         <div class="e">
           <div class="t1">${fmtMoney(e.total)}</div>
           ${seg ? html`<div class="t2">${seg.fuel === "petrol" ? "" : "~"}${fmtDec(seg.l_per_100km, 1, 1)} l/100${seg.fuel === "petrol_lpg" ? ` ${t("on_lpg")}` : ""}</div>` : nothing}

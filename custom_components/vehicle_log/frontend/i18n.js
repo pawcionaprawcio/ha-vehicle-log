@@ -245,8 +245,8 @@ const S = {
   // AI refuel
   ai_refuel: ["Tankowanie z AI", "Refuel with AI"],
   ai_photos_hint: [
-    "Dodaj zdjęcia licznika, dystrybutora i tablicy z cenami (do 5). Zdjęcia są usuwane zaraz po rozpoznaniu.",
-    "Add photos of the odometer, the dispenser and the price board (up to 5). Photos are deleted right after recognition.",
+    "Dodaj zdjęcia licznika, dystrybutora i tablicy z cenami (do 5). Zdjęcia zostają przy wpisie, dopóki nie potwierdzisz go z nimi.",
+    "Add photos of the odometer, the dispenser and the price board (up to 5). The photos stay with the entry until you confirm it against them.",
   ],
   ai_add_photo: ["Zrób / dodaj zdjęcie", "Take / add photo"],
   ai_remove_photo: ["Usuń zdjęcie", "Remove photo"],
@@ -258,6 +258,17 @@ const S = {
   ai_recognizing: ["Rozpoznaję… (do 30 s)", "Recognising… (up to 30 s)"],
   ai_manual: ["Wypełnij ręcznie", "Fill in manually"],
   ai_filled: ["Uzupełnione przez AI — sprawdź pola", "Filled in by AI — check the fields"],
+  ai_chip: ["AI", "AI"],
+  ai_chip_pending: ["AI · do sprawdzenia", "AI · to check"],
+  ai_check_title: ["Sprawdź dane ze zdjęciami", "Check the values against the photos"],
+  ai_check_hint: [
+    "Po potwierdzeniu zdjęcia zostaną usunięte, a dane zostaną. „Zapisz” zostawia wpis do sprawdzenia.",
+    "Confirming deletes the photos and keeps the data. “Save” keeps the entry waiting for a check.",
+  ],
+  ai_confirm: ["Potwierdź zgodność ze zdjęciami", "Confirm it matches the photos"],
+  ai_photo_missing: ["Brak zdjęcia", "Photo missing"],
+  ai_photo_open: [(p) => `Powiększ zdjęcie ${p.n}`, (p) => `Enlarge photo ${p.n}`],
+  ai_no_photos: ["Brak zapisanych zdjęć.", "No photos saved."],
   second_fuel: ["Dodaj drugie paliwo", "Add a second fuel"],
   second_fuel_hint: ["Dwa tankowania na jednym postoju, np. LPG i Pb95", "Two refuels at one stop, e.g. LPG and Pb95"],
   ai_second_refuel: [

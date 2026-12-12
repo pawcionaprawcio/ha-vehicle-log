@@ -307,6 +307,8 @@ class VehicleLogPanel extends LitElement {
       prefill: { ...common, ...first },
       prefill2: second ? { ...common, ...second } : null,
       note: r.notes || "",
+      // pump photos kept on the server until the user confirms the entry
+      photos: Array.isArray(r.photos) ? r.photos : [],
     };
   }
 
@@ -364,6 +366,7 @@ class VehicleLogPanel extends LitElement {
       case "refuel":
         return html`<vl-refuel-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle} .entry=${p.entry}
           .prefill=${s.prefill || null} .prefill2=${s.prefill2 || null} .note=${s.note || ""}
+          .photos=${s.photos || []}
           ?narrow=${this.narrow} @close=${on.close} @saved=${on.saved}></vl-refuel-form>`;
       case "ai_refuel":
         return html`<vl-ai-refuel-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle}

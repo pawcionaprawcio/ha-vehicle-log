@@ -17,6 +17,11 @@ export class VlRefuelForm extends VlForm {
     // second AI refuel at the same stop: opens the form with both fuels
     prefill2: { attribute: false },
     note: { attribute: false },
+    // ids of the pump photos the AI read; saved with the new entries
+    photos: { attribute: false },
+    // editing a pending AI refuel: photo id -> data URL, or null when it cannot be shown
+    _photoUrls: { state: true },
+    _zoom: { state: true },
     // "add second fuel": two refuels (e.g. LPG + Pb95) saved together
     _dual: { state: true },
     _f2: { state: true },
@@ -48,6 +53,29 @@ export class VlRefuelForm extends VlForm {
         border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.5)); --mdc-icon-size: 20px;
       }
       .sec-h ha-icon { color: var(--secondary-text-color, #727272); }
+      .sheet { position: relative; }
+      .ai-check {
+        display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: 12px;
+        background: color-mix(in srgb, var(--warning-color, #ffa600) 12%, transparent);
+      }
+      .ai-check .sec-h { margin-top: 0; }
+      .thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+      .thumbs button {
+        width: 72px; height: 72px; min-width: 0; min-height: 0; padding: 0; overflow: hidden; border-radius: 8px;
+        display: flex; align-items: center; justify-content: center; --mdc-icon-size: 24px;
+        color: var(--secondary-text-color, #727272);
+      }
+      .thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .thumbs .missing { flex-direction: column; gap: 2px; font-size: 10px; text-align: center; line-height: 1.1; }
+      .ai-check .btn.fill { width: 100%; min-height: 48px; height: auto; padding: 8px 16px; border-radius: 24px; white-space: normal; }
+      .zoom {
+        position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column;
+        background: rgba(0, 0, 0, 0.92);
+      }
+      .zoom .zoom-bar { display: flex; justify-content: flex-end; padding: 4px; flex: none; }
+      .zoom button.ib { color: #fff; }
+      .zoom .zoom-img { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 8px 8px; }
+      .zoom img { max-width: 100%; max-height: 100%; object-fit: contain; }
     `,
   ];
 
@@ -55,10 +83,41 @@ export class VlRefuelForm extends VlForm {
     super();
     // the second refuel's id, stable for the open form so a retry upserts
     this._newId2 = newId();
+    this._photoUrls = {};
+    this._zoom = null;
   }
 
   willUpdate(changed) {
     if (changed.has("entry") || changed.has("prefill") || changed.has("prefill2") || !this._f) this._init();
+    if (changed.has("entry")) {
+      this._photosLoaded = false;
+      this._photoUrls = {};
+      this._zoom = null;
+    }
+    if (!this._photosLoaded && this.hass && this._pending) this._loadPhotos();
+  }
+
+  /** A pending AI refuel: not yet checked against its photos. */
+  get _pending() {
+    return this.editing && this.entry.ai_pending === true;
+  }
+
+  /** Fetch the pending entry's photos once; a missing one shows a placeholder. */
+  async _loadPhotos() {
+    this._photosLoaded = true;
+    const ids = Array.isArray(this.entry.photos) ? this.entry.photos : [];
+    const entryId = this.entry.id;
+    for (const id of ids) {
+      let url = null;
+      try {
+        const r = await this.hass.callWS({ type: "vehicle_log/photo/get", photo_id: id });
+        url = `data:${r.content_type};base64,${r.data}`;
+      } catch (_err) {
+        url = null; // not_found or a broken connection: placeholder
+      }
+      if (this.entry?.id !== entryId) return;
+      this._photoUrls = { ...this._photoUrls, [id]: url };
+    }
   }
 
   /** The two fuels of the dual form, LPG first, or null when a second fuel is not possible. */
@@ -190,6 +249,54 @@ export class VlRefuelForm extends VlForm {
     </div>`;
   }
 
+  _renderAiCheck() {
+    if (!this._pending) return nothing;
+    const ids = Array.isArray(this.entry.photos) ? this.entry.photos : [];
+    return html`<section class="ai-check" aria-label=${tr("ai_check_title")}>
+      <div class="sec-h"><ha-icon icon="mdi:creation"></ha-icon>${tr("ai_check_title")}</div>
+      ${ids.length
+        ? html`<div class="thumbs">
+            ${ids.map((id, i) => {
+              const url = this._photoUrls[id];
+              if (url === null) {
+                return html`<button class="missing" disabled aria-label=${tr("ai_photo_missing")}>
+                  <ha-icon icon="mdi:image-off-outline"></ha-icon>${tr("ai_photo_missing")}
+                </button>`;
+              }
+              return html`<button aria-label=${tr("ai_photo_open", { n: i + 1 })} ?disabled=${!url} @click=${() => (this._zoom = id)}>
+                ${url ? html`<img src=${url} alt=${tr("ai_photo_n", { n: i + 1 })} />` : html`<ha-icon icon="mdi:image-outline"></ha-icon>`}
+              </button>`;
+            })}
+          </div>`
+        : html`<div class="hint">${tr("ai_no_photos")}</div>`}
+      <div class="hint">${tr("ai_check_hint")}</div>
+      <button class="btn fill" ?disabled=${this._busy} @click=${() => this.confirm()}>${tr("ai_confirm")}</button>
+    </section>`;
+  }
+
+  _renderZoom() {
+    const url = this._zoom ? this._photoUrls[this._zoom] : null;
+    if (!url) return nothing;
+    return html`<div class="zoom" role="dialog" aria-label=${tr("ai_check_title")}>
+      <div class="zoom-bar">
+        <button class="ib" aria-label=${tr("close")} @click=${() => (this._zoom = null)}><ha-icon icon="mdi:close"></ha-icon></button>
+      </div>
+      <div class="zoom-img" @click=${() => (this._zoom = null)}><img src=${url} alt="" /></div>
+    </div>`;
+  }
+
+  /** Save the current values as checked: the entry stays AI, its photos go away. */
+  async confirm() {
+    let entry;
+    try {
+      entry = this.buildEntry();
+    } catch (err) {
+      this._error = err.message;
+      return;
+    }
+    await this._call({ type: "vehicle_log/entry/save", entry: { ...entry, ai_pending: false, photos: [] } });
+  }
+
   _set(key, value, sec = 1) {
     const next = { ...(sec === 2 ? this._f2 : this._f), [key]: value };
     if (AMOUNTS.includes(key)) {
@@ -254,6 +361,8 @@ export class VlRefuelForm extends VlForm {
       petrol_only: f2.fuel !== LPG && this._hasInstall ? this._f.petrol_only : false,
     };
     first.id = this._newId;
+    // both refuels came from the same pump photos
+    second.photos = [...first.photos];
     if (first.fuel_type === LPG) {
       first.petrol_only = false;
       const price = this._priceOf(f2);
@@ -301,6 +410,14 @@ export class VlRefuelForm extends VlForm {
       petrol_price: fuel === LPG ? f.petrol_price : "",
       petrol_only: fuel !== LPG && this._hasInstall ? f.petrol_only : false,
     };
+    if (!this.editing) {
+      // a new refuel: AI-filled ones wait for a check against the photos
+      const ai = Boolean(this.prefill);
+      entry.ai = ai;
+      entry.ai_pending = ai;
+      entry.photos = ai && Array.isArray(this.photos) ? [...this.photos] : [];
+    }
+    // editing keeps the stored ai / ai_pending / photos (via ...this.entry) unless confirmed
     if (fuel) storage.set(`vehicle_log.fuel.${this.vehicle.id}`, fuel);
     return entry;
   }
@@ -398,7 +515,7 @@ export class VlRefuelForm extends VlForm {
   renderBody() {
     const f = this._f;
     return html`<div class="body">
-      ${this._renderAiNote()} ${this._renderDualSwitch()} ${this._renderFuelAmounts()}
+      ${this._renderAiCheck()} ${this._renderAiNote()} ${this._renderDualSwitch()} ${this._renderFuelAmounts()}
       ${this._renderPetrolPrice()}
       ${this.field(tr("odometer"), f.odometer, (v) => this._set("odometer", v), {
         inputmode: "numeric",
@@ -423,7 +540,8 @@ export class VlRefuelForm extends VlForm {
         () => (this._showComment = true),
         this.textArea(tr("comment"), f.comment, LIMITS.comment, (v) => this._set("comment", v)),
       )}
-    </div>`;
+    </div>
+      ${this._renderZoom()}`;
   }
 }
 customElements.define("vl-refuel-form", VlRefuelForm);
