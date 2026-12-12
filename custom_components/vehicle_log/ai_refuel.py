@@ -317,6 +317,10 @@ async def recognize(
                 await proc.wait()
                 _LOGGER.warning("Claude Code did not answer in %s s", TIMEOUT_S)
                 raise AiError("ai_timeout") from None
+            except asyncio.CancelledError:
+                # the panel went away (websocket closed): do not leave the CLI running
+                proc.kill()
+                raise
         finally:
             await hass.async_add_executor_job(shutil.rmtree, tmp, True)
 

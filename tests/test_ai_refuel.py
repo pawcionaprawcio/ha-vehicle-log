@@ -305,3 +305,29 @@ async def test_recognize_garbage_envelope(hass, claude_bin):
     with pytest.raises(AiError) as err:
         await _run(hass, _opts(claude_bin), proc)
     assert err.value.code == "ai_failed"
+
+
+async def test_recognize_kills_process_on_cancel(hass, claude_bin):
+    started = asyncio.Event()
+    calls = []
+
+    async def blocked():
+        started.set()
+        await asyncio.sleep(10)
+
+    proc = FakeProc(wait=blocked)
+
+    async def fake_exec(*argv, **kw):
+        calls.append(kw)
+        return proc
+
+    with patch.object(ai_refuel.asyncio, "create_subprocess_exec", fake_exec):
+        task = asyncio.ensure_future(
+            ai_refuel.recognize(hass, _opts(claude_bin), [b"x"], VEHICLE, None, LPG_PB)
+        )
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert proc.killed
+    assert not os.path.exists(calls[0]["cwd"])
