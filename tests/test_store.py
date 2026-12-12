@@ -927,3 +927,48 @@ async def test_lpg_service_does_not_touch_fuels(hass):
     v = await store.async_save_vehicle({"name": "Car", "fuel_types": ["Pb95"]})
     await store.async_save_entry(_service(v["id"], service_type="lpg_service", name="Filtr"))
     assert store.data["vehicles"][0]["fuel_types"] == ["Pb95"]
+
+
+def _pump(vid, **kw):
+    e = {"vehicle_id": vid, "kind": "refuel", "date": "2026-12-12", "odometer": 206290,
+         "full_tank": True}
+    e.update(kw)
+    return e
+
+
+async def test_save_entries_saves_both(hass):
+    store = await _store(hass)
+    v = await store.async_save_vehicle({"name": "Car", "fuel_types": ["LPG", "Pb95"]})
+    saved = await store.async_save_entries([
+        _pump(v["id"], fuel_type="LPG", litres=28.29, total=110.05, petrol_price=5.82),
+        _pump(v["id"], fuel_type="Pb95", litres=7.1, total=41.32),
+    ])
+    assert [e["fuel_type"] for e in saved] == ["LPG", "Pb95"]
+    assert len(store.data["entries"]) == 2
+    assert saved[0]["petrol_price"] == 5.82 and saved[1]["petrol_price"] is None
+
+
+async def test_save_entries_invalid_second_saves_nothing(hass):
+    store = await _store(hass)
+    v = await store.async_save_vehicle({"name": "Car"})
+    with pytest.raises(ValueError):
+        await store.async_save_entries([
+            _pump(v["id"], fuel_type="LPG", litres=28.29, total=110.05),
+            _pump(v["id"], fuel_type="Pb95", litres=7.1, total=41.32, date="nope"),
+        ])
+    assert store.data["entries"] == []
+
+
+async def test_save_entries_rejects_duplicate_ids_and_empty(hass):
+    store = await _store(hass)
+    v = await store.async_save_vehicle({"name": "Car"})
+    with pytest.raises(ValueError):
+        await store.async_save_entries([])
+    with pytest.raises(ValueError):
+        await store.async_save_entries([
+            _pump(v["id"], id="a" * 32, litres=1, total=5),
+            _pump(v["id"], id="a" * 32, litres=2, total=10),
+        ])
+    with pytest.raises(ValueError):
+        await store.async_save_entries([_pump(v["id"], litres=1, total=5)] * 3)
+    assert store.data["entries"] == []

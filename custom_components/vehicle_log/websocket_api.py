@@ -131,6 +131,10 @@ async def _entry_save(store, msg):
     await store.async_save_entry(msg["entry"])
 
 
+async def _entry_save_many(store, msg):
+    await store.async_save_entries(msg["entries"])
+
+
 async def _entry_delete(store, msg):
     await store.async_delete_entry(msg["entry_id"])
 
@@ -277,6 +281,9 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
         _mutation("vehicle_log/vehicle/save", {vol.Required("vehicle"): _vehicle}, _vehicle_save),
         _mutation("vehicle_log/vehicle/delete", {vol.Required("vehicle_id"): str}, _vehicle_delete),
         _mutation("vehicle_log/entry/save", {vol.Required("entry"): _entry}, _entry_save),
+        _mutation(
+            "vehicle_log/entry/save_many", {vol.Required("entries"): [_entry]}, _entry_save_many
+        ),
         _mutation("vehicle_log/entry/delete", {vol.Required("entry_id"): str}, _entry_delete),
         _mutation("vehicle_log/reminder/save", {vol.Required("reminder"): _reminder}, _reminder_save),
         _mutation("vehicle_log/reminder/delete", {vol.Required("reminder_id"): str}, _reminder_delete),

@@ -505,3 +505,31 @@ async def test_recognize_vehicle_without_fuels_gets_all(hass, ws):
     assert rec.call_args.args[4] is None
     assert rec.call_args.args[5] == list(FUEL_TYPES)
     assert msg["result"]["date"] == "2026-12-09" and msg["result"]["time"] == "18:00"
+
+
+async def test_entry_save_many_ws(hass, ws):
+    vid = await save_vehicle(ws)
+    entries = [
+        {"id": "a" * 32, "vehicle_id": vid, "kind": "refuel", "date": "2026-12-12",
+         "odometer": "206290", "fuel_type": "LPG", "litres": "28,29", "total": "110,05",
+         "petrol_price": "5,82", "full_tank": True},
+        {"id": "b" * 32, "vehicle_id": vid, "kind": "refuel", "date": "2026-12-12",
+         "odometer": "206290", "fuel_type": "Pb95", "litres": "7,1", "total": "41,32",
+         "full_tank": True},
+    ]
+    await ws_call(ws, "vehicle_log/entry/save_many", entries=entries)
+    r = await ws_call(ws, "vehicle_log/entry/save_many", entries=entries)  # retry
+    saved = r["vehicles"][0]["entries"]
+    assert len(saved) == 2
+    lpg = next(e for e in saved if e["fuel_type"] == "LPG")
+    assert lpg["petrol_price"] == 5.82 and lpg["litres"] == 28.29
+
+
+async def test_entry_save_many_ws_invalid_saves_nothing(hass, ws):
+    vid = await save_vehicle(ws)
+    good = {"vehicle_id": vid, "kind": "refuel", "date": "2026-12-12", "litres": 1, "total": 5}
+    msg = await ws_raw(ws, "vehicle_log/entry/save_many",
+                       entries=[good, {**good, "date": "nope"}])
+    assert not msg["success"] and msg["error"]["code"] == "invalid_input"
+    view = await ws_call(ws, "vehicle_log/get")
+    assert view["vehicles"][0]["entries"] == []

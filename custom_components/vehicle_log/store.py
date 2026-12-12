@@ -550,13 +550,23 @@ class VehicleLogStore:
     # -- entries ---------------------------------------------------------
 
     async def async_save_entry(self, e: dict) -> dict:
-        entry = self._normalize_entry(e, self._vehicle_ids())
-        existing = next((x for x in self._data["entries"] if x["id"] == entry["id"]), None)
-        if existing and (
-            existing.get("vehicle_id") != entry["vehicle_id"]
-            or existing.get("kind") != entry["kind"]
-        ):
-            raise ValueError("entry id belongs to a different vehicle or kind")
+        return (await self.async_save_entries([e]))[0]
+
+    async def async_save_entries(self, raw_entries: list[dict]) -> list[dict]:
+        """Save 1-2 entries (e.g. an LPG and a petrol refuel) all or nothing."""
+        if not isinstance(raw_entries, list) or not 1 <= len(raw_entries) <= 2:
+            raise ValueError("save 1 or 2 entries")
+        vehicle_ids = self._vehicle_ids()
+        entries = [self._normalize_entry(e, vehicle_ids) for e in raw_entries]
+        if len({e["id"] for e in entries}) != len(entries):
+            raise ValueError("entries must have different ids")
+        for entry in entries:
+            existing = next((x for x in self._data["entries"] if x["id"] == entry["id"]), None)
+            if existing and (
+                existing.get("vehicle_id") != entry["vehicle_id"]
+                or existing.get("kind") != entry["kind"]
+            ):
+                raise ValueError("entry id belongs to a different vehicle or kind")
         # All-or-nothing: roll back if the reminder reset fails half-way.
         snapshot = (
             copy.deepcopy(self._data["entries"]),
@@ -566,17 +576,18 @@ class VehicleLogStore:
             copy.deepcopy(self._data["vehicles"]),
         )
         try:
-            self._upsert(self._data["entries"], entry)
-            self._apply_reminder_resets(entry)
-            if entry["kind"] == "service" and entry["service_type"] == "lpg_install":
-                self._add_lpg_fuel(entry["vehicle_id"])
+            for entry in entries:
+                self._upsert(self._data["entries"], entry)
+                self._apply_reminder_resets(entry)
+                if entry["kind"] == "service" and entry["service_type"] == "lpg_install":
+                    self._add_lpg_fuel(entry["vehicle_id"])
         except Exception:
             (self._data["entries"], self._data["reminders"],
              self._data["notified"], self._dropped,
              self._data["vehicles"]) = snapshot
             raise
         self._changed()
-        return copy.deepcopy(entry)
+        return copy.deepcopy(entries)
 
     def _add_lpg_fuel(self, vehicle_id: str) -> None:
         """An LPG install implies the vehicle now runs on LPG, if there is room."""
