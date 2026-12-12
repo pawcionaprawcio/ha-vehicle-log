@@ -68,7 +68,8 @@ export class VlRefuelForm extends VlForm {
     if (fuels.length !== 2 && this.prefill && this.prefill2) {
       fuels = [this.prefill.fuel_type, this.prefill2.fuel_type];
     }
-    if (fuels.length !== 2 || !fuels[0] || !fuels[1] || fuels[0] === fuels[1]) return null;
+    // two refuels at one stop only make sense with an LPG install: LPG plus petrol
+    if (fuels.length !== 2 || !fuels[0] || !fuels[1] || fuels[0] === fuels[1] || !fuels.includes(LPG)) return null;
     return fuels[1] === LPG ? [fuels[1], fuels[0]] : [...fuels];
   }
 

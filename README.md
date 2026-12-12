@@ -16,7 +16,7 @@ The sample data below is made up (an Ursus C-330 tractor, an Izera and a Polonez
 
 ## Features
 
-- Several vehicles, each with its own odometer, entries and reminders, and one or two fuel types (e.g. Pb95 + LPG). The refuel form offers only that vehicle's fuels, and hides the choice when the vehicle has just one. For a vehicle with two fuels, "Add a second fuel" in the refuel form enters both refuels of one stop (e.g. LPG and Pb95) together: amounts per fuel, one odometer, date and full-tank switch, and the LPG refuel takes its petrol price from the petrol part. Both are saved together or not at all, as two entries.
+- Several vehicles, each with its own odometer, entries and reminders, and one or two fuel types (e.g. Pb95 + LPG). The refuel form offers only that vehicle's fuels, and hides the choice when the vehicle has just one. For a vehicle with LPG and a petrol fuel, "Add a second fuel" in the refuel form enters both refuels of one stop (e.g. LPG and Pb95) together: amounts per fuel, one odometer, date and full-tank switch, and the LPG refuel takes its petrol price from the petrol part. Both are saved together or not at all, as two entries.
 - Service entries (oil, filters, brakes, tyres, ...), refuels and odometer updates.
 - Fuel consumption (L/100 km) calculated from full-tank refuels, per fuel.
 - In the entries list, a full-tank refuel has a check mark on its pump icon; a partial refuel shows an outlined pump and "(partial)".
