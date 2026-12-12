@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
+from . import photos
 from .calc import build_view
 from .const import DOMAIN, is_polish, panel_title
 from .store import VehicleLogStore
@@ -87,7 +88,8 @@ async def async_check_due(
 
 @callback
 def async_start_due_checks(hass: HomeAssistant, store: VehicleLogStore) -> Callable[[], None]:
-    """Check on store changes and daily at 09:00; returns the unsubscribe callable."""
+    """Check on store changes and daily at 09:00 (also sweeping unused photos);
+    returns the unsubscribe callable."""
 
     async def _check() -> None:
         await async_check_due(hass, store, dt_util.now().date())
@@ -99,6 +101,7 @@ def async_start_due_checks(hass: HomeAssistant, store: VehicleLogStore) -> Calla
     async def _on_tick(_now) -> None:
         await hass.data[DOMAIN]["coordinator"].async_refresh()
         await _check()
+        await photos.async_sweep(hass, store)
 
     unsub_store = store.add_listener(_on_store_change)
     unsub_time = async_track_time_change(hass, _on_tick, hour=9, minute=0, second=0)

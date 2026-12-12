@@ -45,5 +45,26 @@
         "name": "{reminder} termin"
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tankowanie z AI (Claude Code)",
+        "description": "Opcjonalne. Panel wypełnia tankowanie ze zdjęć z dystrybutora przy pomocy Claude Code zainstalowanego w tym Home Assistant. Pusta ścieżka wyłącza funkcję. Instalacja: zobacz README.",
+        "data": {
+          "claude_path": "Ścieżka do programu claude",
+          "claude_token": "Token z `claude setup-token`",
+          "claude_model": "Model"
+        },
+        "data_description": {
+          "claude_path": "Na przykład /config/claude/bin/claude.",
+          "claude_token": "Zostaw puste, jeśli CLI jest już zalogowane.",
+          "claude_model": "Przekazywany jako --model, np. sonnet."
+        }
+      }
+    },
+    "error": {
+      "not_executable": "Plik nie istnieje albo nie jest wykonywalny."
+    }
   }
 }

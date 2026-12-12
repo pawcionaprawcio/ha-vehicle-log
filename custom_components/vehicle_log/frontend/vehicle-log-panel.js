@@ -3,6 +3,7 @@ import { t, setLanguage, localizeTypes } from "./i18n.js";
 import "./view-entries.js";
 import "./form-entry.js";
 import "./form-refuel.js";
+import "./form-ai-refuel.js";
 import "./form-odometer.js";
 import "./form-reminder.js";
 import "./form-vehicle.js";
@@ -296,9 +297,25 @@ class VehicleLogPanel extends LitElement {
     this._setView(e.detail);
   }
 
+  /** AI result -> one prefilled refuel form; two refuels open it with both fuels. */
+  _onRecognized(e) {
+    const r = e.detail || {};
+    const common = { odometer: r.odometer ?? null, date: r.date || null, time: r.time || null };
+    const [first = {}, second = null] = r.refuels || [];
+    this._sheet = {
+      type: "refuel",
+      prefill: { ...common, ...first },
+      prefill2: second ? { ...common, ...second } : null,
+      note: r.notes || "",
+      // pump photos kept on the server until the user confirms the entry
+      photos: Array.isArray(r.photos) ? r.photos : [],
+    };
+  }
+
   _addItems() {
     const choices = [
       ["refuel", t("refuel"), "mdi:gas-station"],
+      ...(this._view?.ai_available ? [["ai_refuel", t("ai_refuel"), "mdi:camera"]] : []),
       ["service", t("service"), "mdi:wrench"],
       ["odometer", t("odometer_reading"), "mdi:counter"],
     ];
@@ -334,7 +351,10 @@ class VehicleLogPanel extends LitElement {
   _renderSheet() {
     const s = this._sheet;
     if (!s) return nothing;
-    const close = () => (this._sheet = null);
+    // only drop the sheet if it is still the one that asked to close
+    const close = () => {
+      if (this._sheet === s) this._sheet = null;
+    };
     if (s.type === "menu") {
       return html`<div class="overlay dim" @click=${close}>
         <div class="menu" @click=${(e) => e.stopPropagation()}>${this._addItems()}</div>
@@ -345,7 +365,13 @@ class VehicleLogPanel extends LitElement {
     switch (s.type) {
       case "refuel":
         return html`<vl-refuel-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle} .entry=${p.entry}
+          .prefill=${s.prefill || null} .prefill2=${s.prefill2 || null} .note=${s.note || ""}
+          .photos=${s.photos || []}
           ?narrow=${this.narrow} @close=${on.close} @saved=${on.saved}></vl-refuel-form>`;
+      case "ai_refuel":
+        return html`<vl-ai-refuel-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle}
+          ?narrow=${this.narrow} @close=${on.close} @recognized=${(e) => this._onRecognized(e)}
+          @manual=${() => (this._sheet = { type: "refuel" })}></vl-ai-refuel-form>`;
       case "odometer":
         return html`<vl-odometer-form .hass=${p.hass} .view=${p.view} .vehicle=${p.vehicle} .entry=${p.entry}
           ?narrow=${this.narrow} @close=${on.close} @saved=${on.saved}></vl-odometer-form>`;

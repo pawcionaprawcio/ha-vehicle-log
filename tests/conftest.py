@@ -44,3 +44,13 @@ async def ws_call(ws, type_, **kw):
 async def save_vehicle(ws, name="Testowe"):
     view = await ws_call(ws, "vehicle_log/vehicle/save", vehicle={"name": name})
     return next(v["id"] for v in view["vehicles"] if v["name"] == name)
+
+
+@pytest.fixture(autouse=True)
+def photo_dir(tmp_path, monkeypatch):
+    """Keep refuel photos written by tests in a throwaway directory."""
+    from custom_components.vehicle_log import photos
+
+    path = str(tmp_path / "vehicle_log_photos")
+    monkeypatch.setattr(photos, "photo_dir", lambda hass: path)
+    return path

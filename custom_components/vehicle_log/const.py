@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import re
+
 DOMAIN = "vehicle_log"
+
+# Refuel photos kept for AI entries until the user confirms them.
+MAX_PHOTOS = 5
+PHOTO_ID_RE = re.compile(r"[0-9a-f]{32}\.(?:jpg|png|webp)")
 
 
 def is_polish(language: str | None) -> bool:
@@ -71,4 +77,11 @@ DEFAULT_SETTINGS: dict = {
     "odometer_reminder_days": 120,
 }
 
-VERSION = "0.4.8"
+VERSION = "0.5.0"
+
+# Options for the AI refuel (Claude Code CLI run as a subprocess).
+CONF_CLAUDE_PATH = "claude_path"
+CONF_CLAUDE_TOKEN = "claude_token"
+CONF_CLAUDE_MODEL = "claude_model"
+DEFAULT_CLAUDE_PATH = "/config/claude/bin/claude"
+DEFAULT_CLAUDE_MODEL = "sonnet"

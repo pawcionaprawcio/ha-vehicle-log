@@ -45,5 +45,26 @@
         "name": "{reminder} due"
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "AI refuel (Claude Code)",
+        "description": "Optional. Lets the panel fill a refuel from pump photos with the Claude Code CLI installed on this Home Assistant. Leave the path empty to turn it off. See the README for setup.",
+        "data": {
+          "claude_path": "Path to the claude binary",
+          "claude_token": "Token from `claude setup-token`",
+          "claude_model": "Model"
+        },
+        "data_description": {
+          "claude_path": "For example /config/claude/bin/claude.",
+          "claude_token": "Leave empty if the CLI is already logged in.",
+          "claude_model": "Passed as --model, e.g. sonnet."
+        }
+      }
+    },
+    "error": {
+      "not_executable": "The file does not exist or is not executable."
+    }
   }
 }

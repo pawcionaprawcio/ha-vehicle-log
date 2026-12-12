@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import math
 import re
 from collections.abc import Awaitable, Callable
@@ -14,8 +15,10 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
-from .calc import build_view
-from .const import DOMAIN
+from . import ai_refuel, photos
+from .ai_refuel import AiError, ai_options
+from .calc import build_view, last_reading
+from .const import DOMAIN, FUEL_TYPES
 from .store import VehicleLogStore
 from .xlsx_import import parse_car_notes_xlsx
 
@@ -25,6 +28,8 @@ NUMERIC_FIELDS = (
     "baseline_odometer", "petrol_price",
 )
 INT_FIELDS = ("odometer", "interval_km", "interval_months", "baseline_odometer")
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def num(value: Any) -> float | None:
@@ -83,7 +88,9 @@ def _store(hass: HomeAssistant) -> VehicleLogStore:
 
 
 def _view(hass: HomeAssistant) -> dict:
-    return build_view(_store(hass).data, dt_util.now().date())
+    view = build_view(_store(hass).data, dt_util.now().date())
+    view["ai_available"] = ai_options(hass) is not None
+    return view
 
 
 def _mutation(
@@ -125,6 +132,10 @@ async def _vehicle_delete(store, msg):
 
 async def _entry_save(store, msg):
     await store.async_save_entry(msg["entry"])
+
+
+async def _entry_save_many(store, msg):
+    await store.async_save_entries(msg["entries"])
 
 
 async def _entry_delete(store, msg):
@@ -195,14 +206,121 @@ async def ws_import(hass: HomeAssistant, connection, msg: dict) -> None:
     connection.send_result(msg["id"], {"result": result, "view": _view(hass)})
 
 
+def _decode_images(images: Any) -> list[bytes]:
+    if not isinstance(images, list) or not 1 <= len(images) <= ai_refuel.MAX_IMAGES:
+        raise ValueError(f"attach 1 to {ai_refuel.MAX_IMAGES} photos")
+    out = []
+    for image in images:
+        try:
+            data = base64.b64decode(image["data"], validate=True)
+        except (binascii.Error, ValueError, TypeError, KeyError):
+            raise ValueError("a photo is not valid base64") from None
+        if not data or len(data) > ai_refuel.MAX_IMAGE_BYTES:
+            raise ValueError("a photo is too large (max 1 MB)")
+        out.append(data)
+    if sum(len(d) for d in out) > ai_refuel.MAX_TOTAL_BYTES:
+        raise ValueError("the photos are too large together (max 2.5 MB)")
+    return out
+
+
+def _earliest_taken_at(images: list) -> Any:
+    times = []
+    for image in images:
+        raw = image.get("taken_at") if isinstance(image, dict) else None
+        parsed = dt_util.parse_datetime(raw) if isinstance(raw, str) else None
+        if parsed is not None:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+            times.append(dt_util.as_local(parsed))
+    return min(times) if times else None
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "vehicle_log/recognize_refuel",
+        vol.Required("vehicle_id"): str,
+        vol.Required("images"): list,
+    }
+)
+@websocket_api.async_response
+async def ws_recognize_refuel(hass: HomeAssistant, connection, msg: dict) -> None:
+    """Suggest refuel values from pump photos. Never writes to the store."""
+    options = ai_options(hass)
+    if options is None:
+        connection.send_error(msg["id"], "ai_not_configured", "AI refuel is not configured")
+        return
+    data = _store(hass).data
+    vehicle = next((v for v in data["vehicles"] if v["id"] == msg["vehicle_id"]), None)
+    try:
+        if vehicle is None:
+            raise ValueError("unknown vehicle_id")
+        images = _decode_images(msg["images"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_input", str(err))
+        return
+    entries = [e for e in data["entries"] if e.get("vehicle_id") == vehicle["id"]]
+    last = last_reading(entries)
+    choices = list(vehicle.get("fuel_types") or FUEL_TYPES)
+    try:
+        result = await ai_refuel.recognize(
+            hass, options, images, vehicle, last[1] if last else None, choices
+        )
+    except AiError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    # Stored only after a successful recognition and kept until the user
+    # confirms the entry; a form that is never saved leaves orphans that the
+    # daily sweep removes after 24 h.
+    try:
+        photo_ids = await hass.async_add_executor_job(
+            photos.write_photos, photos.photo_dir(hass), images
+        )
+    except OSError as err:
+        _LOGGER.warning("Could not store the refuel photos: %s", err)
+        photo_ids = []
+    if result.get("date") is None:
+        when = _earliest_taken_at(msg["images"]) or dt_util.now()
+        result["date"] = when.date().isoformat()
+        if result.get("time") is None:
+            result["time"] = when.strftime("%H:%M")
+    result["photos"] = photo_ids
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "vehicle_log/photo/get", vol.Required("photo_id"): str}
+)
+@websocket_api.async_response
+async def ws_photo_get(hass: HomeAssistant, connection, msg: dict) -> None:
+    """One stored refuel photo as base64."""
+    if not photos.is_photo_id(msg["photo_id"]):
+        connection.send_error(msg["id"], "invalid_input", "invalid photo id")
+        return
+    found = await hass.async_add_executor_job(
+        photos.read_photo, photos.photo_dir(hass), msg["photo_id"]
+    )
+    if found is None:
+        connection.send_error(msg["id"], "not_found", "photo not found")
+        return
+    content_type, data = found
+    connection.send_result(
+        msg["id"], {"content_type": content_type, "data": base64.b64encode(data).decode()}
+    )
+
+
 def async_register_websocket_api(hass: HomeAssistant) -> None:
     commands = [
         ws_get,
         ws_subscribe,
         ws_import,
+        ws_recognize_refuel,
+        ws_photo_get,
         _mutation("vehicle_log/vehicle/save", {vol.Required("vehicle"): _vehicle}, _vehicle_save),
         _mutation("vehicle_log/vehicle/delete", {vol.Required("vehicle_id"): str}, _vehicle_delete),
         _mutation("vehicle_log/entry/save", {vol.Required("entry"): _entry}, _entry_save),
+        _mutation(
+            "vehicle_log/entry/save_many", {vol.Required("entries"): [_entry]}, _entry_save_many
+        ),
         _mutation("vehicle_log/entry/delete", {vol.Required("entry_id"): str}, _entry_delete),
         _mutation("vehicle_log/reminder/save", {vol.Required("reminder"): _reminder}, _reminder_save),
         _mutation("vehicle_log/reminder/delete", {vol.Required("reminder_id"): str}, _reminder_delete),
