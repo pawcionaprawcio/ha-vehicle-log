@@ -156,6 +156,12 @@ export class VlRefuelForm extends VlForm {
   _setDual(on) {
     const pair = this._dualFuels();
     if (!on || !pair) {
+      const blank = (x) => AMOUNTS.every((k) => parseNum(x[k]) === null);
+      if (this._dual && blank(this._f) && !blank(this._f2)) {
+        // only the second fuel has amounts: keep that fuel and its amounts
+        this._f = { ...this._f, ...Object.fromEntries(AMOUNTS.map((k) => [k, this._f2[k]])), fuel: this._f2.fuel };
+        this._order = this._order2;
+      }
       this._dual = false;
       return;
     }
