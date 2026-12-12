@@ -562,3 +562,14 @@ async def test_entry_save_many_ws_invalid_saves_nothing(hass, ws):
     assert not msg["success"] and msg["error"]["code"] == "invalid_input"
     view = await ws_call(ws, "vehicle_log/get")
     assert view["vehicles"][0]["entries"] == []
+
+
+async def test_recognize_keeps_model_time_without_date(hass, ws):
+    _configure_ai(hass)
+    await hass.config.async_set_time_zone("Europe/Warsaw")
+    vid = await save_vehicle(ws)
+    suggestion = dict(_SUGGESTION, date=None, time="18:42")
+    with patch("custom_components.vehicle_log.ai_refuel.recognize", return_value=suggestion):
+        msg = await _recognize(ws, vid, [{"data": _IMG, "taken_at": "2026-12-10T09:15:30Z"}])
+    assert msg["result"]["date"] == "2026-12-10"
+    assert msg["result"]["time"] == "18:42"

@@ -281,7 +281,8 @@ async def ws_recognize_refuel(hass: HomeAssistant, connection, msg: dict) -> Non
     if result.get("date") is None:
         when = _earliest_taken_at(msg["images"]) or dt_util.now()
         result["date"] = when.date().isoformat()
-        result["time"] = when.strftime("%H:%M")
+        if result.get("time") is None:
+            result["time"] = when.strftime("%H:%M")
     result["photos"] = photo_ids
     connection.send_result(msg["id"], result)
 
