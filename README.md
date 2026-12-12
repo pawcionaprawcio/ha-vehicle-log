@@ -92,7 +92,7 @@ Setup on Home Assistant OS (from the Terminal & SSH add-on, as root):
 3. In **Settings → Devices & services → Vehicle Log → Configure**, set the path (`/config/claude/bin/claude` by default), paste the token and optionally change the model (`sonnet` by default). Leave the token empty if the CLI is already logged in on that machine. An empty path turns the feature off.
 4. To update the CLI later, run the script again. The integration starts the CLI with its auto-updater off.
 
-Privacy: the photos are sent to Anthropic by the CLI. A copy is kept in `/config/vehicle_log/photos` until you confirm the refuel (or delete it). Photos of a recognition that never became an entry (cancelled, failed or not saved) are deleted after 24 hours, checked at start-up and daily at 09:00. The token stays in the config entry and is never sent to the browser.
+Privacy: the photos are sent to Anthropic by the CLI. A copy is kept in `/config/vehicle_log/photos` until you confirm the refuel (or delete it). Photos are stored only when the recognition succeeds; those that never became an entry (form cancelled or not saved) are deleted after 24 hours, checked at start-up and daily at 09:00. The token stays in the config entry and is never sent to the browser.
 
 A recognition takes about 10–30 seconds; only one runs at a time.
 

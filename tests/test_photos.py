@@ -300,7 +300,7 @@ def _configure_ai(hass):
 _SUGGESTION = {"odometer": 206290, "date": "2026-12-12", "time": "10:00", "refuels": [], "notes": ""}
 
 
-async def test_recognize_stores_photos_before_cli_and_returns_ids(hass, ws):
+async def test_recognize_stores_photos_after_cli_and_returns_ids(hass, ws):
     _configure_ai(hass)
     vid = await save_vehicle(ws)
     images = [{"data": base64.b64encode(JPEG).decode(), "taken_at": None},
@@ -308,20 +308,22 @@ async def test_recognize_stores_photos_before_cli_and_returns_ids(hass, ws):
     seen = {}
 
     async def fake(_hass, _opts, imgs, *_rest):
-        seen["files"] = sorted(os.listdir(photos.photo_dir(hass)))
+        directory = photos.photo_dir(hass)
+        seen["files"] = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
         return dict(_SUGGESTION)
 
     with patch("custom_components.vehicle_log.ai_refuel.recognize", side_effect=fake):
         result = await ws_call(ws, "vehicle_log/recognize_refuel", vehicle_id=vid, images=images)
     ids = result["photos"]
     assert len(ids) == 2 and ids[0].endswith(".jpg") and ids[1].endswith(".png")
-    assert seen["files"] == sorted(ids)
+    assert seen["files"] == []
+    assert sorted(os.listdir(photos.photo_dir(hass))) == sorted(ids)
     got = await ws_call(ws, "vehicle_log/photo/get", photo_id=ids[1])
     assert got["content_type"] == "image/png"
     assert base64.b64decode(got["data"]) == PNG
 
 
-async def test_recognize_failure_leaves_photos_for_sweep(hass, ws):
+async def test_recognize_failure_stores_no_photos(hass, ws):
     from custom_components.vehicle_log.ai_refuel import AiError
 
     _configure_ai(hass)
@@ -330,7 +332,7 @@ async def test_recognize_failure_leaves_photos_for_sweep(hass, ws):
     with patch("custom_components.vehicle_log.ai_refuel.recognize", side_effect=AiError("ai_failed")):
         msg = await ws_raw(ws, "vehicle_log/recognize_refuel", vehicle_id=vid, images=images)
     assert msg["error"]["code"] == "ai_failed"
-    assert len(os.listdir(photos.photo_dir(hass))) == 1
+    assert not os.path.isdir(photos.photo_dir(hass)) or os.listdir(photos.photo_dir(hass)) == []
 
 
 @pytest.mark.parametrize("photo_id", ["../secrets.yaml", "a" * 32 + ".gif", "x.jpg", ""])

@@ -258,15 +258,6 @@ async def ws_recognize_refuel(hass: HomeAssistant, connection, msg: dict) -> Non
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_input", str(err))
         return
-    # Kept until the user confirms the entry; a failed recognition leaves
-    # orphans that the daily sweep removes after 24 h.
-    try:
-        photo_ids = await hass.async_add_executor_job(
-            photos.write_photos, photos.photo_dir(hass), images
-        )
-    except OSError as err:
-        _LOGGER.warning("Could not store the refuel photos: %s", err)
-        photo_ids = []
     entries = [e for e in data["entries"] if e.get("vehicle_id") == vehicle["id"]]
     last = last_reading(entries)
     choices = list(vehicle.get("fuel_types") or FUEL_TYPES)
@@ -277,6 +268,16 @@ async def ws_recognize_refuel(hass: HomeAssistant, connection, msg: dict) -> Non
     except AiError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
+    # Stored only after a successful recognition and kept until the user
+    # confirms the entry; a form that is never saved leaves orphans that the
+    # daily sweep removes after 24 h.
+    try:
+        photo_ids = await hass.async_add_executor_job(
+            photos.write_photos, photos.photo_dir(hass), images
+        )
+    except OSError as err:
+        _LOGGER.warning("Could not store the refuel photos: %s", err)
+        photo_ids = []
     if result.get("date") is None:
         when = _earliest_taken_at(msg["images"]) or dt_util.now()
         result["date"] = when.date().isoformat()

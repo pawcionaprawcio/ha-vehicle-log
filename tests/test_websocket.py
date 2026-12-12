@@ -471,6 +471,35 @@ async def test_recognize_error_code_passed_through(hass, ws):
     assert msg["error"]["code"] == "ai_timeout"
 
 
+@pytest.mark.parametrize("code", ["ai_busy", "ai_not_configured", "ai_timeout"])
+async def test_recognize_failure_stores_no_photos(hass, ws, code):
+    import os
+
+    from custom_components.vehicle_log import photos
+
+    _configure_ai(hass)
+    vid = await save_vehicle(ws)
+    with patch("custom_components.vehicle_log.ai_refuel.recognize", side_effect=AiError(code)):
+        msg = await _recognize(ws, vid)
+    assert msg["error"]["code"] == code
+    directory = photos.photo_dir(hass)
+    assert not os.path.isdir(directory) or os.listdir(directory) == []
+
+
+async def test_recognize_success_stores_photos(hass, ws):
+    import os
+
+    from custom_components.vehicle_log import photos
+
+    _configure_ai(hass)
+    vid = await save_vehicle(ws)
+    with patch("custom_components.vehicle_log.ai_refuel.recognize", return_value=dict(_SUGGESTION)):
+        msg = await _recognize(ws, vid)
+    assert msg["success"], msg
+    assert len(msg["result"]["photos"]) == 1
+    assert os.listdir(photos.photo_dir(hass)) == msg["result"]["photos"]
+
+
 async def test_recognize_success_context_and_taken_at(hass, ws):
     _configure_ai(hass)
     await hass.config.async_set_time_zone("Europe/Warsaw")
