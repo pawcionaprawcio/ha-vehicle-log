@@ -72,3 +72,10 @@ DEFAULT_SETTINGS: dict = {
 }
 
 VERSION = "0.4.8"
+
+# Options for the AI refuel (Claude Code CLI run as a subprocess).
+CONF_CLAUDE_PATH = "claude_path"
+CONF_CLAUDE_TOKEN = "claude_token"
+CONF_CLAUDE_MODEL = "claude_model"
+DEFAULT_CLAUDE_PATH = "/config/claude/bin/claude"
+DEFAULT_CLAUDE_MODEL = "sonnet"

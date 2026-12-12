@@ -14,6 +14,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
+from .ai_refuel import ai_options
 from .calc import build_view
 from .const import DOMAIN
 from .store import VehicleLogStore
@@ -83,7 +84,9 @@ def _store(hass: HomeAssistant) -> VehicleLogStore:
 
 
 def _view(hass: HomeAssistant) -> dict:
-    return build_view(_store(hass).data, dt_util.now().date())
+    view = build_view(_store(hass).data, dt_util.now().date())
+    view["ai_available"] = ai_options(hass) is not None
+    return view
 
 
 def _mutation(

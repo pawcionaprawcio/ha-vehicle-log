@@ -1,5 +1,6 @@
 """Tests for setup, panel registration and the websocket API."""
 import base64
+import json
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -346,3 +347,65 @@ async def test_vehicle_save_parses_consumption_comma(hass, ws):
         vehicle={"id": view["vehicles"][0]["id"], "name": "Car", "petrol_l_per_100km": ""},
     )
     assert view["vehicles"][0]["petrol_l_per_100km"] is None
+
+
+# --- AI refuel options -------------------------------------------------------
+
+import stat as _stat  # noqa: E402
+
+from homeassistant.data_entry_flow import FlowResultType  # noqa: E402
+
+
+def _exe(tmp_path):
+    path = tmp_path / "claude"
+    path.write_text("#!/bin/sh\n")
+    path.chmod(path.stat().st_mode | _stat.S_IXUSR)
+    return str(path)
+
+
+async def _set_options(hass, entry, **values):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"claude_path": "", "claude_token": "", "claude_model": "sonnet", **values},
+    )
+    await hass.async_block_till_done()
+    return result
+
+
+async def test_options_flow_saves(hass, setup_entry, tmp_path):
+    path = _exe(tmp_path)
+    result = await _set_options(hass, setup_entry, claude_path=path, claude_token="tok")
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert setup_entry.options == {
+        "claude_path": path, "claude_token": "tok", "claude_model": "sonnet"
+    }
+
+
+async def test_options_flow_rejects_missing_path(hass, setup_entry, tmp_path):
+    result = await _set_options(hass, setup_entry, claude_path=str(tmp_path / "nope"))
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"claude_path": "not_executable"}
+
+
+async def test_options_flow_rejects_non_executable(hass, setup_entry, tmp_path):
+    path = tmp_path / "claude"
+    path.write_text("x")
+    path.chmod(0o644)
+    result = await _set_options(hass, setup_entry, claude_path=str(path))
+    assert result["errors"] == {"claude_path": "not_executable"}
+
+
+async def test_view_ai_available_false_by_default(hass, ws):
+    view = await ws_call(ws, "vehicle_log/get")
+    assert view["ai_available"] is False
+
+
+async def test_view_ai_available_true_with_valid_path(hass, setup_entry, tmp_path, hass_ws_client):
+    await _set_options(hass, setup_entry, claude_path=_exe(tmp_path))
+    client = await hass_ws_client(hass)
+    view = await ws_call(client, "vehicle_log/get")
+    assert view["ai_available"] is True
+    view_json = json.dumps(view)
+    assert "claude_path" not in view_json and "claude_token" not in view_json

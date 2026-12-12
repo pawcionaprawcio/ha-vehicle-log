@@ -11,7 +11,8 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, VERSION, panel_title
+from .ai_refuel import executable
+from .const import CONF_CLAUDE_PATH, DOMAIN, VERSION, panel_title
 from .due_check import async_check_due, async_start_due_checks
 from .entity import VehicleLogCoordinator
 from .store import VehicleLogStore
@@ -31,6 +32,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await store.async_load()
     coordinator = VehicleLogCoordinator(hass, entry, store)
     hass.data[DOMAIN] = {"store": store, "coordinator": coordinator}
+    options = dict(entry.options)
+    if await hass.async_add_executor_job(executable, options.get(CONF_CLAUDE_PATH) or ""):
+        hass.data[DOMAIN]["ai_options"] = options
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     if not hass.data.get(_WS_FLAG):
         async_register_websocket_api(hass)
@@ -68,6 +73,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(async_start_due_checks(hass, store))
     await async_check_due(hass, store, dt_util.now().date())
     return True
+
+
+async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

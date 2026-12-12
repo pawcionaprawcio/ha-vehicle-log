@@ -19,6 +19,7 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
+from .const import DOMAIN
 from .store import (
     LPG,
     _check_amount,
@@ -213,6 +214,20 @@ def parse_result(text: str, *, fuel_choices: list[str], last_odometer: int | Non
 # --- subprocess runner -------------------------------------------------------
 
 
+def executable(path: str) -> bool:
+    return bool(path) and os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def ai_options(hass) -> dict | None:
+    """The CLI options when AI refuels are usable, else None.
+
+    The binary check runs at entry setup (in the executor) and is cached in
+    hass.data; an options change reloads the entry, so the cache stays fresh.
+    """
+    data = hass.data.get(DOMAIN) or {}
+    return data.get("ai_options")
+
+
 def _sanitize(text: str, token: str) -> str:
     if token:
         text = text.replace(token, "***")
@@ -267,7 +282,7 @@ async def recognize(
     path = (options.get("claude_path") or "").strip()
     token = (options.get("claude_token") or "").strip()
     model = (options.get("claude_model") or "").strip() or "sonnet"
-    if not path or not await hass.async_add_executor_job(os.access, path, os.X_OK):
+    if not await hass.async_add_executor_job(executable, path):
         raise AiError("ai_not_configured")
     if _LOCK.locked():
         raise AiError("ai_busy")
