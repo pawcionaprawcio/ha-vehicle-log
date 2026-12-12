@@ -409,3 +409,99 @@ async def test_view_ai_available_true_with_valid_path(hass, setup_entry, tmp_pat
     assert view["ai_available"] is True
     view_json = json.dumps(view)
     assert "claude_path" not in view_json and "claude_token" not in view_json
+
+
+# --- recognize_refuel --------------------------------------------------------
+
+from unittest.mock import patch  # noqa: E402
+
+from custom_components.vehicle_log.ai_refuel import AiError  # noqa: E402
+from custom_components.vehicle_log.const import FUEL_TYPES  # noqa: E402
+
+_IMG = base64.b64encode(b"\xff\xd8jpeg-bytes").decode()
+_SUGGESTION = {"odometer": 206290, "date": None, "time": None, "refuels": [], "notes": ""}
+
+
+def _configure_ai(hass):
+    hass.data[DOMAIN]["ai_options"] = {"claude_path": "/x/claude", "claude_token": "", "claude_model": "sonnet"}
+
+
+async def _recognize(ws, vehicle_id, images=None):
+    images = images if images is not None else [{"data": _IMG, "taken_at": None}]
+    return await ws_raw(ws, "vehicle_log/recognize_refuel", vehicle_id=vehicle_id, images=images)
+
+
+async def test_recognize_not_configured(hass, ws):
+    vid = await save_vehicle(ws)
+    msg = await _recognize(ws, vid)
+    assert msg["error"]["code"] == "ai_not_configured"
+
+
+@pytest.mark.parametrize(
+    "images",
+    [
+        [],
+        [{"data": _IMG, "taken_at": None}] * 6,
+        [{"data": "not base64!!", "taken_at": None}],
+        [{"data": base64.b64encode(b"x" * 1_000_001).decode(), "taken_at": None}],
+        [{"data": base64.b64encode(b"x" * 900_000).decode(), "taken_at": None}] * 3,
+    ],
+    ids=["none", "six", "bad_b64", "too_big", "total_too_big"],
+)
+async def test_recognize_invalid_images(hass, ws, images):
+    _configure_ai(hass)
+    vid = await save_vehicle(ws)
+    with patch("custom_components.vehicle_log.ai_refuel.recognize") as rec:
+        msg = await _recognize(ws, vid, images)
+    assert msg["error"]["code"] == "invalid_input"
+    rec.assert_not_called()
+
+
+async def test_recognize_unknown_vehicle(hass, ws):
+    _configure_ai(hass)
+    msg = await _recognize(ws, "nope")
+    assert msg["error"]["code"] == "invalid_input"
+
+
+async def test_recognize_error_code_passed_through(hass, ws):
+    _configure_ai(hass)
+    vid = await save_vehicle(ws)
+    with patch("custom_components.vehicle_log.ai_refuel.recognize", side_effect=AiError("ai_timeout")):
+        msg = await _recognize(ws, vid)
+    assert msg["error"]["code"] == "ai_timeout"
+
+
+async def test_recognize_success_context_and_taken_at(hass, ws):
+    _configure_ai(hass)
+    await hass.config.async_set_time_zone("Europe/Warsaw")
+    view = await ws_call(ws, "vehicle_log/vehicle/save", vehicle={"name": "LPG car", "fuel_types": ["LPG", "Pb95"]})
+    vid = next(v["id"] for v in view["vehicles"] if v["name"] == "LPG car")
+    await ws_call(ws, "vehicle_log/entry/save", entry={
+        "vehicle_id": vid, "kind": "odometer", "date": "2026-12-01", "odometer": 206000})
+    images = [
+        {"data": _IMG, "taken_at": "2026-12-10T09:20:00Z"},
+        {"data": _IMG, "taken_at": "2026-12-10T09:15:30Z"},
+        {"data": _IMG, "taken_at": "garbage"},
+    ]
+    with patch("custom_components.vehicle_log.ai_refuel.recognize", return_value=dict(_SUGGESTION)) as rec:
+        msg = await _recognize(ws, vid, images)
+    assert msg["success"], msg
+    _hass, _opts, imgs, vehicle, last, choices = rec.call_args.args
+    assert imgs == [b"\xff\xd8jpeg-bytes"] * 3
+    assert vehicle["id"] == vid
+    assert last == 206000
+    assert choices == ["LPG", "Pb95"]
+    assert msg["result"]["date"] == "2026-12-10"
+    assert msg["result"]["time"] == "10:15"
+    assert msg["result"]["odometer"] == 206290
+
+
+async def test_recognize_vehicle_without_fuels_gets_all(hass, ws):
+    _configure_ai(hass)
+    vid = await save_vehicle(ws)
+    suggestion = dict(_SUGGESTION, date="2026-12-09", time="18:00")
+    with patch("custom_components.vehicle_log.ai_refuel.recognize", return_value=suggestion) as rec:
+        msg = await _recognize(ws, vid, [{"data": _IMG, "taken_at": "2026-12-10T09:15:30Z"}])
+    assert rec.call_args.args[4] is None
+    assert rec.call_args.args[5] == list(FUEL_TYPES)
+    assert msg["result"]["date"] == "2026-12-09" and msg["result"]["time"] == "18:00"

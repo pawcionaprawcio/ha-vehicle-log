@@ -14,9 +14,10 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
-from .ai_refuel import ai_options
-from .calc import build_view
-from .const import DOMAIN
+from . import ai_refuel
+from .ai_refuel import AiError, ai_options
+from .calc import build_view, last_reading
+from .const import DOMAIN, FUEL_TYPES
 from .store import VehicleLogStore
 from .xlsx_import import parse_car_notes_xlsx
 
@@ -198,11 +199,81 @@ async def ws_import(hass: HomeAssistant, connection, msg: dict) -> None:
     connection.send_result(msg["id"], {"result": result, "view": _view(hass)})
 
 
+def _decode_images(images: Any) -> list[bytes]:
+    if not isinstance(images, list) or not 1 <= len(images) <= ai_refuel.MAX_IMAGES:
+        raise ValueError(f"attach 1 to {ai_refuel.MAX_IMAGES} photos")
+    out = []
+    for image in images:
+        try:
+            data = base64.b64decode(image["data"], validate=True)
+        except (binascii.Error, ValueError, TypeError, KeyError):
+            raise ValueError("a photo is not valid base64") from None
+        if not data or len(data) > ai_refuel.MAX_IMAGE_BYTES:
+            raise ValueError("a photo is too large (max 1 MB)")
+        out.append(data)
+    if sum(len(d) for d in out) > ai_refuel.MAX_TOTAL_BYTES:
+        raise ValueError("the photos are too large together (max 2.5 MB)")
+    return out
+
+
+def _earliest_taken_at(images: list) -> Any:
+    times = []
+    for image in images:
+        raw = image.get("taken_at") if isinstance(image, dict) else None
+        parsed = dt_util.parse_datetime(raw) if isinstance(raw, str) else None
+        if parsed is not None:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+            times.append(dt_util.as_local(parsed))
+    return min(times) if times else None
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "vehicle_log/recognize_refuel",
+        vol.Required("vehicle_id"): str,
+        vol.Required("images"): list,
+    }
+)
+@websocket_api.async_response
+async def ws_recognize_refuel(hass: HomeAssistant, connection, msg: dict) -> None:
+    """Suggest refuel values from pump photos. Never writes to the store."""
+    options = ai_options(hass)
+    if options is None:
+        connection.send_error(msg["id"], "ai_not_configured", "AI refuel is not configured")
+        return
+    data = _store(hass).data
+    vehicle = next((v for v in data["vehicles"] if v["id"] == msg["vehicle_id"]), None)
+    try:
+        if vehicle is None:
+            raise ValueError("unknown vehicle_id")
+        images = _decode_images(msg["images"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_input", str(err))
+        return
+    entries = [e for e in data["entries"] if e.get("vehicle_id") == vehicle["id"]]
+    last = last_reading(entries)
+    choices = list(vehicle.get("fuel_types") or FUEL_TYPES)
+    try:
+        result = await ai_refuel.recognize(
+            hass, options, images, vehicle, last[1] if last else None, choices
+        )
+    except AiError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    if result.get("date") is None:
+        when = _earliest_taken_at(msg["images"]) or dt_util.now()
+        result["date"] = when.date().isoformat()
+        result["time"] = when.strftime("%H:%M")
+    connection.send_result(msg["id"], result)
+
+
 def async_register_websocket_api(hass: HomeAssistant) -> None:
     commands = [
         ws_get,
         ws_subscribe,
         ws_import,
+        ws_recognize_refuel,
         _mutation("vehicle_log/vehicle/save", {vol.Required("vehicle"): _vehicle}, _vehicle_save),
         _mutation("vehicle_log/vehicle/delete", {vol.Required("vehicle_id"): str}, _vehicle_delete),
         _mutation("vehicle_log/entry/save", {vol.Required("entry"): _entry}, _entry_save),
