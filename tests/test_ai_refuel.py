@@ -213,7 +213,13 @@ async def test_recognize_argv_and_env(hass, claude_bin):
     joined = " ".join(argv)
     assert "--output-format json" in joined
     assert "--model sonnet" in joined
-    assert "--allowedTools Read" in joined
+    tools = argv[argv.index("--tools") + 1]
+    assert tools == "Read"
+    allowed = argv[argv.index("--allowedTools") + 1]
+    assert allowed == f"Read(/{os.path.realpath(seen['cwd'])}/**)"
+    assert allowed.startswith("Read(//")
+    assert "--strict-mcp-config" in argv
+    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
     assert "--max-turns 10" in joined
     assert all(TOKEN not in a for a in argv)
     assert kw["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == TOKEN

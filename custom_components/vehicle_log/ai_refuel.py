@@ -304,7 +304,13 @@ async def recognize(
                     path, "-p", prompt,
                     "--output-format", "json",
                     "--model", model,
-                    "--allowedTools", "Read",
+                    # Read is the only tool and may open only the photos' temp dir;
+                    # "//" marks an absolute path in a permission rule. dontAsk
+                    # denies anything not pre-approved, and no MCP server loads.
+                    "--tools", "Read",
+                    "--allowedTools", f"Read(/{os.path.realpath(tmp)}/**)",
+                    "--permission-mode", "dontAsk",
+                    "--strict-mcp-config",
                     "--max-turns", str(MAX_TURNS),
                     cwd=tmp, env=env,
                     stdin=asyncio.subprocess.DEVNULL,
