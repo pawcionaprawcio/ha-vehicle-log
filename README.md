@@ -67,6 +67,8 @@ The vehicle card in the entries tab shows the total saved and, when the LPG cost
 
 "Refuel with AI" in the add menu takes 1–5 photos (odometer, the dispenser after filling, the price board) and opens the refuel form filled in with the odometer, fuel, litres, price, amount and, for LPG, the petrol price from the board. Nothing is saved automatically: check the fields and press Save. When the photos show two refuels at the same stop (for example LPG and Pb95), the form opens with both fuels, one below the other, so all numbers can be checked at once.
 
+Refuels saved this way are marked as AI. Until you check them they show "AI · do sprawdzenia" in the entries list, and their photos are kept. Open such a refuel to see the photos (tap one for full size) and press "Potwierdź zgodność ze zdjęciami": the values are saved, the photos are deleted and the entry keeps a small "AI" chip. A plain Save keeps it waiting for the check. Deleting the entry also deletes its photos.
+
 It runs the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI on your Home Assistant as a subprocess, using your Claude subscription. No other integration or add-on is needed at run time.
 
 Setup on Home Assistant OS (from the Terminal & SSH add-on, as root):
@@ -90,7 +92,7 @@ Setup on Home Assistant OS (from the Terminal & SSH add-on, as root):
 3. In **Settings → Devices & services → Vehicle Log → Configure**, set the path (`/config/claude/bin/claude` by default), paste the token and optionally change the model (`sonnet` by default). Leave the token empty if the CLI is already logged in on that machine. An empty path turns the feature off.
 4. To update the CLI later, run the script again. The integration starts the CLI with its auto-updater off.
 
-Privacy: the photos are written to a temporary directory, sent to Anthropic by the CLI and deleted right after recognition. They are not stored in Home Assistant. The token stays in the config entry and is never sent to the browser.
+Privacy: the photos are sent to Anthropic by the CLI. A copy is kept in `/config/vehicle_log/photos` until you confirm the refuel (or delete it). Photos of a recognition that never became an entry (cancelled, failed or not saved) are deleted after 24 hours, checked at start-up and daily at 09:00. The token stays in the config entry and is never sent to the browser.
 
 A recognition takes about 10–30 seconds; only one runs at a time.
 
