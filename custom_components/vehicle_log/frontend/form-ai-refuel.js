@@ -24,6 +24,65 @@ async function shrink(file) {
   return blob;
 }
 
+/**
+ * When the photo was taken, from its JPEG EXIF (DateTimeOriginal, else DateTime),
+ * as a local "YYYY-MM-DDTHH:MM:SS" string, or null. Read from the original file:
+ * the downscaled copy has no EXIF.
+ */
+async function exifTakenAt(file) {
+  try {
+    const view = new DataView(await file.slice(0, 131072).arrayBuffer());
+    if (view.byteLength < 4 || view.getUint16(0) !== 0xffd8) return null;
+    let off = 2;
+    while (off + 4 <= view.byteLength) {
+      const marker = view.getUint16(off);
+      const size = view.getUint16(off + 2);
+      if ((marker & 0xff00) !== 0xff00 || marker === 0xffda) return null;
+      // APP1 with "Exif\0\0"
+      if (marker === 0xffe1 && off + 10 <= view.byteLength && view.getUint32(off + 4) === 0x45786966) {
+        return readExifDate(view, off + 10, Math.min(view.byteLength, off + 2 + size));
+      }
+      off += 2 + size;
+    }
+  } catch (_err) {
+    // no or broken EXIF: fall back to the file time
+  }
+  return null;
+}
+
+function readExifDate(view, tiff, end) {
+  const little = view.getUint16(tiff) === 0x4949;
+  const u16 = (o) => view.getUint16(o, little);
+  const u32 = (o) => view.getUint32(o, little);
+  const ascii = (o, n) => {
+    let s = "";
+    for (let i = 0; i < n && o + i < end; i++) {
+      const c = view.getUint8(o + i);
+      if (!c) break;
+      s += String.fromCharCode(c);
+    }
+    return s;
+  };
+  const tags = (ifd) => {
+    const out = {};
+    if (ifd + 2 > end) return out;
+    const n = u16(ifd);
+    for (let i = 0; i < n; i++) {
+      const e = ifd + 2 + i * 12;
+      if (e + 12 > end) break;
+      const tag = u16(e);
+      if (tag === 0x8769) out.exif = tiff + u32(e + 8);
+      else if ((tag === 0x9003 || tag === 0x0132) && u16(e + 2) === 2) out[tag] = ascii(tiff + u32(e + 8), u32(e + 4));
+    }
+    return out;
+  };
+  const ifd0 = tags(tiff + u32(tiff + 4));
+  const sub = ifd0.exif ? tags(ifd0.exif) : {};
+  const raw = sub[0x9003] || ifd0[0x9003] || ifd0[0x0132] || "";
+  const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(raw);
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}` : null;
+}
+
 function toBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -111,7 +170,8 @@ export class VlAiRefuelForm extends VlForm {
         const blob = await shrink(file);
         images.push({
           data: await toBase64(blob),
-          taken_at: file.lastModified ? new Date(file.lastModified).toISOString() : null,
+          // the photo's own time (EXIF) first, the file time otherwise
+          taken_at: (await exifTakenAt(file)) || (file.lastModified ? new Date(file.lastModified).toISOString() : null),
         });
       }
       const result = await this.hass.callWS({ type: "vehicle_log/recognize_refuel", vehicle_id: this.vehicle.id, images });

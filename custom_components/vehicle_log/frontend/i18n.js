@@ -271,6 +271,10 @@ const S = {
   ai_no_photos: ["Brak zapisanych zdjęć.", "No photos saved."],
   second_fuel: ["Dodaj drugie paliwo", "Add a second fuel"],
   second_fuel_hint: ["Dwa tankowania na jednym postoju, np. LPG i Pb95", "Two refuels at one stop, e.g. LPG and Pb95"],
+  ai_date_reset: [
+    (p) => `Data ze zdjęć (${p.date}) odbiega od dzisiejszej o ponad 2 tygodnie, więc ustawiono dzisiejszą.`,
+    (p) => `The photo date (${p.date}) is more than 2 weeks from today, so today is used.`,
+  ],
   ai_second_refuel: [
     (p) => `Drugie tankowanie (${p.fuel}: ${p.litres} l, ${p.total} zł) dodaj osobno.`,
     (p) => `Add the second refuel (${p.fuel}: ${p.litres} l, ${p.total} zł) separately.`,
