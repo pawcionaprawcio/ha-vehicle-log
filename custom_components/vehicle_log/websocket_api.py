@@ -8,6 +8,7 @@ import logging
 import math
 import re
 from collections.abc import Awaitable, Callable
+from datetime import date
 from typing import Any
 
 import voluptuous as vol
@@ -18,7 +19,7 @@ from homeassistant.util import dt as dt_util
 from . import ai_refuel, photos
 from .ai_refuel import AiError, ai_options
 from .calc import build_view, last_reading
-from .const import DOMAIN, FUEL_TYPES
+from .const import DATE_TRUST_DAYS, DOMAIN, FUEL_TYPES
 from .store import VehicleLogStore
 from .xlsx_import import parse_car_notes_xlsx
 
@@ -235,6 +236,29 @@ def _earliest_taken_at(images: list) -> Any:
     return min(times) if times else None
 
 
+def _apply_date(result: dict, taken_at: Any) -> None:
+    """Fill the refuel date: the model's, else the earliest photo's, else now.
+
+    A date more than DATE_TRUST_DAYS away from today cannot be relied on (a wrong
+    camera clock, an old screenshot, a misread): today is used instead and
+    `date_reset` carries the dropped date so the form can say so.
+    """
+    now = dt_util.now()
+    if result.get("date") is None:
+        when = taken_at or now
+        result["date"] = when.date().isoformat()
+        if result.get("time") is None:
+            result["time"] = when.strftime("%H:%M")
+    try:
+        day = date.fromisoformat(result["date"])
+    except (TypeError, ValueError):
+        day = None
+    if day is None or abs((day - now.date()).days) > DATE_TRUST_DAYS:
+        result["date_reset"] = result["date"]
+        result["date"] = now.date().isoformat()
+        result["time"] = now.strftime("%H:%M")
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "vehicle_log/recognize_refuel",
@@ -278,11 +302,7 @@ async def ws_recognize_refuel(hass: HomeAssistant, connection, msg: dict) -> Non
     except OSError as err:
         _LOGGER.warning("Could not store the refuel photos: %s", err)
         photo_ids = []
-    if result.get("date") is None:
-        when = _earliest_taken_at(msg["images"]) or dt_util.now()
-        result["date"] = when.date().isoformat()
-        if result.get("time") is None:
-            result["time"] = when.strftime("%H:%M")
+    _apply_date(result, _earliest_taken_at(msg["images"]))
     result["photos"] = photo_ids
     connection.send_result(msg["id"], result)
 

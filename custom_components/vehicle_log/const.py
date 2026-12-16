@@ -8,6 +8,9 @@ DOMAIN = "vehicle_log"
 
 # Refuel photos kept for AI entries until the user confirms them.
 MAX_PHOTOS = 5
+# An AI refuel date (read or from the photos) further than this from today is not
+# trusted and today is used instead.
+DATE_TRUST_DAYS = 14
 PHOTO_ID_RE = re.compile(r"[0-9a-f]{32}\.(?:jpg|png|webp)")
 
 
@@ -77,7 +80,7 @@ DEFAULT_SETTINGS: dict = {
     "odometer_reminder_days": 120,
 }
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 
 # Options for the AI refuel (Claude Code CLI run as a subprocess).
 CONF_CLAUDE_PATH = "claude_path"

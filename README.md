@@ -67,6 +67,8 @@ The vehicle card in the entries tab shows the total saved and, when the LPG cost
 
 "Refuel with AI" in the add menu takes 1–5 photos (odometer, the dispenser after filling, the price board) and opens the refuel form filled in with the odometer, fuel, litres, price, amount and, for LPG, the petrol price from the board. Nothing is saved automatically: check the fields and press Save. When the photos show two refuels at the same stop (for example LPG and Pb95), the form opens with both fuels, one below the other, so all numbers can be checked at once.
 
+The refuel date is the one read from the photos (for example a receipt); otherwise it is when the earliest photo was taken (its EXIF time, or the file time). A date more than 2 weeks away from today is not trusted: today is used instead and the form says so.
+
 Refuels saved this way are marked as AI. Until you check them they show "AI · do sprawdzenia" in the entries list, and their photos are kept. Open such a refuel to see the photos (tap one for full size) and press "Potwierdź zgodność ze zdjęciami": the values are saved, the photos are deleted and the entry keeps a small "AI" chip. A plain Save keeps it waiting for the check. Deleting the entry also deletes its photos.
 
 It runs the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI on your Home Assistant as a subprocess, using your Claude subscription. No other integration or add-on is needed at run time.

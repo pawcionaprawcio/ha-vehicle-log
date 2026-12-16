@@ -500,7 +500,8 @@ async def test_recognize_success_stores_photos(hass, ws):
     assert os.listdir(photos.photo_dir(hass)) == msg["result"]["photos"]
 
 
-async def test_recognize_success_context_and_taken_at(hass, ws):
+async def test_recognize_success_context_and_taken_at(hass, ws, freezer):
+    freezer.move_to("2026-12-16T12:00:00+01:00")
     _configure_ai(hass)
     await hass.config.async_set_time_zone("Europe/Warsaw")
     view = await ws_call(ws, "vehicle_log/vehicle/save", vehicle={"name": "LPG car", "fuel_types": ["LPG", "Pb95"]})
@@ -525,7 +526,8 @@ async def test_recognize_success_context_and_taken_at(hass, ws):
     assert msg["result"]["odometer"] == 206290
 
 
-async def test_recognize_vehicle_without_fuels_gets_all(hass, ws):
+async def test_recognize_vehicle_without_fuels_gets_all(hass, ws, freezer):
+    freezer.move_to("2026-12-16T12:00:00+01:00")
     _configure_ai(hass)
     vid = await save_vehicle(ws)
     suggestion = dict(_SUGGESTION, date="2026-12-09", time="18:00")
@@ -534,6 +536,38 @@ async def test_recognize_vehicle_without_fuels_gets_all(hass, ws):
     assert rec.call_args.args[4] is None
     assert rec.call_args.args[5] == list(FUEL_TYPES)
     assert msg["result"]["date"] == "2026-12-09" and msg["result"]["time"] == "18:00"
+
+
+@pytest.mark.parametrize(
+    ("model_date", "taken_at", "date", "time", "reset"),
+    [
+        # photo date within 2 weeks is used (local time of the earliest photo)
+        (None, "2026-12-03T08:00:00Z", "2026-12-03", "09:00", None),
+        # EXIF time comes without a zone: local time
+        (None, "2026-12-15T17:45:00", "2026-12-15", "17:45", None),
+        # older than 2 weeks: not reliable, today instead
+        (None, "2026-11-30T08:00:00Z", "2026-12-16", "12:00", "2026-11-30"),
+        # in the future by more than 2 weeks: today too
+        (None, "2027-01-05T08:00:00Z", "2026-12-16", "12:00", "2027-01-05"),
+        # a date the model read is checked the same way
+        ("2026-10-01", None, "2026-12-16", "12:00", "2026-10-01"),
+        ("2026-12-14", None, "2026-12-14", "18:00", None),
+    ],
+)
+async def test_recognize_date_older_than_two_weeks_becomes_today(
+    hass, ws, freezer, model_date, taken_at, date, time, reset
+):
+    await hass.config.async_set_time_zone("Europe/Warsaw")
+    freezer.move_to("2026-12-16T12:00:00+01:00")
+    _configure_ai(hass)
+    vid = await save_vehicle(ws)
+    suggestion = dict(_SUGGESTION, date=model_date, time="18:00" if model_date else None)
+    with patch("custom_components.vehicle_log.ai_refuel.recognize", return_value=suggestion):
+        msg = await _recognize(ws, vid, [{"data": _IMG, "taken_at": taken_at}])
+    assert msg["success"], msg
+    assert msg["result"]["date"] == date
+    assert msg["result"]["time"] == time
+    assert msg["result"].get("date_reset") == reset
 
 
 async def test_entry_save_many_ws(hass, ws):

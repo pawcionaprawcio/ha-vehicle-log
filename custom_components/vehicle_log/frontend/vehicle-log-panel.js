@@ -306,7 +306,7 @@ class VehicleLogPanel extends LitElement {
       type: "refuel",
       prefill: { ...common, ...first },
       prefill2: second ? { ...common, ...second } : null,
-      note: r.notes || "",
+      note: [r.date_reset ? t("ai_date_reset", { date: r.date_reset }) : "", r.notes || ""].filter(Boolean).join(" "),
       // pump photos kept on the server until the user confirms the entry
       photos: Array.isArray(r.photos) ? r.photos : [],
     };
