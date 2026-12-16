@@ -310,15 +310,19 @@ async def test_sweep_runs_at_setup(hass, hass_ws_client):
     assert not _exists(hass, stale)
 
 
-async def test_daily_tick_sweeps(hass, ws, freezer):
+async def test_daily_tick_sweeps(hass, ws, freezer, setup_entry):
     from datetime import datetime
 
     from homeassistant.util import dt as dt_util
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
+    # reload at a known frozen time so the 09:00 tick is scheduled from it
+    freezer.move_to("2026-12-12 10:00:00")
+    assert await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
     stale = "f" * 32 + ".jpg"
+    _put(hass, stale, age_s=25 * 3600)
     now = datetime(2026, 12, 13, 9, 0, 0, tzinfo=dt_util.DEFAULT_TIME_ZONE)
-    _put(hass, stale, age_s=30 * 24 * 3600)
     freezer.move_to(now)
     async_fire_time_changed(hass, now)
     await hass.async_block_till_done()
